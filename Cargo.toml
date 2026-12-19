@@ -1,0 +1,64 @@
+[package]
+name = "squirrel-nsh"
+version = "0.1.0"
+edition = "2024"
+description = "Surge-style ShadowQUIC client built with Native Shell (NSH)"
+license = "MIT"
+
+[lib]
+name = "squirrel_nsh"
+path = "src/lib.rs"
+
+[[bin]]
+name = "squirrel-nsh"
+path = "src/main.rs"
+
+[dependencies]
+nsh-core = { version = "0.10.0", features = ["svg"] }
+nsh-base = { version = "0.10.0", default-features = false, features = ["editor", "highlight", "plot"] }
+nsh-engine = { version = "0.10.0", default-features = false, features = ["net", "websocket"] }
+
+shadowquic = { path = "../shadowquic/shadowquic", default-features = false, features = [
+    "shadowquic-quinn",
+    "sunnyquic-noq",
+    "ring",
+    "statistics",
+    "tproxy",
+    "mixed",
+    "plugin-system",
+    "router-db",
+    "dns-server",
+    "router-dhcp-lease",
+    "tun",
+    "restful-api",
+    "sniffer",
+] }
+
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "io-util", "macros"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1"] }
+http-body-util = "0.1"
+bytes = "1"
+percent-encoding = "2"
+url = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde-saphyr = "1.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std", "fmt"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { version = "0.10.0", default-features = false, features = [
+    "editor",
+    "highlight",
+    "plot",
+    "svg",
+    "net",
+    "websocket",
+] }
+
+[dev-dependencies]
+nsh-testing = { version = "0.10.0", default-features = false }
+tempfile = "3"

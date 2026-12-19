@@ -1,0 +1,213 @@
+pub mod admin;
+pub mod api;
+pub mod engine;
+pub mod models;
+pub mod pages;
+pub mod profiles;
+pub mod store;
+pub mod ui;
+
+use std::path::PathBuf;
+
+use nsh_base::{button, theme};
+use nsh_core::element::desktop::window;
+use nsh_core::prelude::*;
+
+use crate::{
+    models::NavTab,
+    pages::{
+        activity::activity_page, connections::connections_page, policy::policy_page,
+        profiles::profiles_page, requests::requests_page, rules::rules_page, sidebar::surge_sidebar,
+        tools::tools_page,
+    },
+    store::{AppStore, NoticeTone, use_store},
+    ui::{BtnVariant, action_btn, icons, token_color},
+};
+
+/// Embedded Surge-inspired design tokens (`theme.json`).
+pub const THEME_JSON: &str = include_str!("../theme.json");
+
+/// Exports root component for NSH hosts and CLI runners.
+#[native_module("app/native")]
+fn native(registry: &mut Registry) {
+    registry.register::<App>();
+}
+
+/// Root component of Squirrel NSH (declares the main desktop `<Window>` on macOS/Windows/Linux,
+/// and mounts directly on mobile, web, TUI, and headless test surfaces).
+#[component]
+pub fn App() -> impl IntoElement {
+    window()
+        .id("main")
+        .title("Squirrel — ShadowQUIC".to_owned())
+        .default_size(size(px(1160.0), px(760.0)))
+        .content(|| app_shell(None))
+}
+
+/// Builds the Surge-style application shell (accepts an optional storage root for isolated tests).
+pub fn app_shell(custom_storage_root: Option<PathBuf>) -> impl IntoElement {
+    app_shell_with_init(custom_storage_root, |_| {})
+}
+
+/// Builds the Surge-style application shell and invokes `on_init` with the created `AppStore`.
+pub fn app_shell_with_init(
+    custom_storage_root: Option<PathBuf>,
+    on_init: impl FnOnce(AppStore),
+) -> impl IntoElement {
+    let store = AppStore::new(custom_storage_root);
+    on_init(store);
+    provide_context(store);
+
+    view()
+        .size_full()
+        .flex_row()
+        .bg(move || theme().background)
+        .text_color(move || theme().foreground)
+        // Left Surge Sidebar
+        .child(surge_sidebar())
+        // Right Content Workspace
+        .child(
+            view()
+                .flex_1()
+                .h_full()
+                .flex_col()
+                .overflow_hidden()
+                .child(top_workspace_header())
+                .child(notice_strip())
+                .child(
+                    scroll().flex_1().child(
+                        view()
+                            .w_full()
+                            .p(px(20.0))
+                            .child(dynamic(move || match store.active_tab.get() {
+                                NavTab::Activity => activity_page().into_element(),
+                                NavTab::Connections => connections_page().into_element(),
+                                NavTab::Requests => requests_page().into_element(),
+                                NavTab::Policy => policy_page().into_element(),
+                                NavTab::Rules => rules_page().into_element(),
+                                NavTab::Profiles => profiles_page().into_element(),
+                                NavTab::Tools => tools_page().into_element(),
+                            })),
+                    ),
+                ),
+        )
+}
+
+/// Surge-style top workspace toolbar showing current section title, description, and quick actions.
+fn top_workspace_header() -> impl IntoElement {
+    let store = use_store();
+
+    view()
+        .w_full()
+        .px(px(20.0))
+        .py(px(13.0))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .bg(move || theme().card)
+        .border_b_1()
+        .border_b_color(move || theme().border)
+        .child(
+            view()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    text(move || SharedString::from(store.active_tab.get().title()))
+                        .text_size(px(17.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(move || theme().foreground),
+                )
+                .child(
+                    text(move || SharedString::from(store.active_tab.get().subtitle()))
+                        .text_size(px(11.5))
+                        .text_color(move || theme().muted_foreground),
+                ),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(action_btn(
+                    SharedString::from("Latency Test"),
+                    Some(icons::ICON_BOLT),
+                    BtnVariant::Secondary,
+                    true,
+                    move || store.probe_all_outbounds(),
+                ))
+                .child(action_btn(
+                    move || {
+                        if store.phase.get().is_running() {
+                            SharedString::from("Stop")
+                        } else {
+                            SharedString::from("Start")
+                        }
+                    },
+                    None,
+                    BtnVariant::Primary,
+                    true,
+                    move || store.toggle_engine(),
+                )),
+        )
+}
+
+/// Dismissible Surge status banner shown under the header when an operation reports feedback.
+fn notice_strip() -> impl IntoElement {
+    let store = use_store();
+
+    dynamic(move || {
+        let banner = store.notice.get()?;
+        let tone = banner.tone;
+
+        Some(
+            view()
+                .w_full()
+                .px(px(20.0))
+                .py(px(8.0))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .bg(move || match tone {
+                    NoticeTone::Info => token_color("info-soft"),
+                    NoticeTone::Success => token_color("success-soft"),
+                    NoticeTone::Warning => token_color("warning-soft"),
+                    NoticeTone::Danger => token_color("danger-soft"),
+                })
+                .border_b_1()
+                .border_b_color(move || theme().border)
+                .child(
+                    text(SharedString::from(banner.message))
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || match tone {
+                            NoticeTone::Info => token_color("info"),
+                            NoticeTone::Success => token_color("success"),
+                            NoticeTone::Warning => token_color("warning"),
+                            NoticeTone::Danger => token_color("danger"),
+                        }),
+                )
+                .child(
+                    button()
+                        .px(px(8.0))
+                        .py(px(2.0))
+                        .rounded_md()
+                        .cursor_pointer()
+                        .on_press(move || store.dismiss_notice())
+                        .child(
+                            text("Dismiss")
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().muted_foreground),
+                        ),
+                ),
+        )
+    })
+}
+
+/// Builds the standalone NSH `Root` configured with Squirrel's Surge theme tokens.
+pub fn app_root() -> nsh_engine::Root {
+    let tokens = nsh_base::tokens_of(Some(THEME_JSON)).expect("valid theme.json");
+    nsh_engine::Root::of::<App>()
+        .app_id("dev.squirrel.nsh")
+        .tokens(tokens)
+}

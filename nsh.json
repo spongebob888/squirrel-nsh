@@ -1,0 +1,15 @@
+{
+  "name": "Squirrel",
+  "id": "dev.squirrel.nsh",
+  "rust": ".",
+  "root": "App",
+  "theme": "theme.json",
+  "appearance": "system",
+  "window": {
+    "title": "Squirrel — ShadowQUIC",
+    "width": 1160,
+    "height": 760,
+    "minWidth": 900,
+    "minHeight": 600
+  }
+}
