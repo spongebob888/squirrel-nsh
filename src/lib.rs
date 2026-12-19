@@ -9,7 +9,7 @@ pub mod ui;
 
 use std::path::PathBuf;
 
-use nsh_base::{button, theme};
+use nsh_base::theme;
 use nsh_core::element::desktop::window;
 use nsh_core::prelude::*;
 
@@ -21,7 +21,7 @@ use crate::{
         tools::tools_page,
     },
     store::{AppStore, NoticeTone, use_store},
-    ui::{BtnVariant, action_btn, icons, token_color},
+    ui::{BtnVariant, action_btn, icon_btn, icons, token_color},
 };
 
 /// Embedded Surge-inspired design tokens (`theme.json`).
@@ -93,14 +93,14 @@ pub fn app_shell_with_init(
         )
 }
 
-/// Surge-style top workspace toolbar showing current section title, description, and quick actions.
+/// Surge-style top workspace toolbar showing current section icon/title and quick actions.
 fn top_workspace_header() -> impl IntoElement {
     let store = use_store();
 
     view()
         .w_full()
         .px(px(20.0))
-        .py(px(13.0))
+        .py(px(11.0))
         .flex_row()
         .items_center()
         .justify_between()
@@ -109,18 +109,26 @@ fn top_workspace_header() -> impl IntoElement {
         .border_b_color(move || theme().border)
         .child(
             view()
-                .flex_col()
-                .gap(px(2.0))
+                .flex_row()
+                .items_center()
+                .gap(px(9.0))
+                .child(dynamic(move || {
+                    let svg_str = match store.active_tab.get() {
+                        NavTab::Activity => icons::ICON_ACTIVITY,
+                        NavTab::Connections => icons::ICON_CONNECTIONS,
+                        NavTab::Requests => icons::ICON_REQUESTS,
+                        NavTab::Policy => icons::ICON_POLICY,
+                        NavTab::Rules => icons::ICON_RULES,
+                        NavTab::Profiles => icons::ICON_PROFILES,
+                        NavTab::Tools => icons::ICON_TOOLS,
+                    };
+                    icons::icon(svg_str, 16.0).text_color(move || theme().primary)
+                }))
                 .child(
                     text(move || SharedString::from(store.active_tab.get().title()))
-                        .text_size(px(17.0))
+                        .text_size(px(16.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(move || theme().foreground),
-                )
-                .child(
-                    text(move || SharedString::from(store.active_tab.get().subtitle()))
-                        .text_size(px(11.5))
-                        .text_color(move || theme().muted_foreground),
                 ),
         )
         .child(
@@ -128,26 +136,36 @@ fn top_workspace_header() -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .child(action_btn(
-                    SharedString::from("Latency Test"),
-                    Some(icons::ICON_BOLT),
+                .child(icon_btn(
+                    icons::ICON_BOLT,
+                    "Latency Test",
                     BtnVariant::Secondary,
                     true,
                     move || store.probe_all_outbounds(),
                 ))
-                .child(action_btn(
-                    move || {
-                        if store.phase.get().is_running() {
-                            SharedString::from("Stop")
-                        } else {
-                            SharedString::from("Start")
-                        }
-                    },
-                    None,
-                    BtnVariant::Primary,
-                    true,
-                    move || store.toggle_engine(),
-                )),
+                .child(
+                    when(
+                        move || store.phase.get().is_running(),
+                        move || {
+                            action_btn(
+                                SharedString::from("Stop"),
+                                Some(icons::ICON_STOP),
+                                BtnVariant::Destructive,
+                                true,
+                                move || store.toggle_engine(),
+                            )
+                        },
+                    )
+                    .otherwise(move || {
+                        action_btn(
+                            SharedString::from("Start"),
+                            Some(icons::ICON_PLAY),
+                            BtnVariant::Primary,
+                            true,
+                            move || store.toggle_engine(),
+                        )
+                    }),
+                ),
         )
 }
 
@@ -163,7 +181,7 @@ fn notice_strip() -> impl IntoElement {
             view()
                 .w_full()
                 .px(px(20.0))
-                .py(px(8.0))
+                .py(px(7.0))
                 .flex_row()
                 .items_center()
                 .justify_between()
@@ -186,20 +204,13 @@ fn notice_strip() -> impl IntoElement {
                             NoticeTone::Danger => token_color("danger"),
                         }),
                 )
-                .child(
-                    button()
-                        .px(px(8.0))
-                        .py(px(2.0))
-                        .rounded_md()
-                        .cursor_pointer()
-                        .on_press(move || store.dismiss_notice())
-                        .child(
-                            text("Dismiss")
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || theme().muted_foreground),
-                        ),
-                ),
+                .child(icon_btn(
+                    icons::ICON_X,
+                    "Dismiss",
+                    BtnVariant::Ghost,
+                    true,
+                    move || store.dismiss_notice(),
+                )),
         )
     })
 }

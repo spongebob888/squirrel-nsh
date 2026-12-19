@@ -5,8 +5,8 @@ use crate::{
     models::{BackendMode, EnginePhase, NavTab, format_bytes, format_rate},
     store::use_store,
     ui::{
-        BadgeTone, BtnVariant, action_btn, charts::throughput_canvas, icons, latency_pill,
-        mono_family, pill_badge, section_heading, surface_card, token_color,
+        BadgeTone, BtnVariant, action_btn, charts::throughput_canvas, icon_btn, icons,
+        latency_pill, mono_family, pill_badge, section_heading_icon, surface_card, token_color,
     },
 };
 
@@ -64,11 +64,9 @@ pub fn activity_page() -> impl IntoElement {
                                                 .gap(px(8.0))
                                                 .child(
                                                     text(move || {
-                                                        SharedString::from(format!(
-                                                            "{} · {}",
+                                                        SharedString::from(
                                                             store.active_profile().name,
-                                                            store.backend_mode.get().label()
-                                                        ))
+                                                        )
                                                     })
                                                     .text_size(px(15.0))
                                                     .font_weight(FontWeight::BOLD)
@@ -76,7 +74,7 @@ pub fn activity_page() -> impl IntoElement {
                                                 )
                                                 .child(dynamic(move || match store.phase.get() {
                                                     EnginePhase::Running => pill_badge(
-                                                        SharedString::from("ENGINE ACTIVE"),
+                                                        SharedString::from("ACTIVE"),
                                                         BadgeTone::Success,
                                                     ),
                                                     EnginePhase::Starting => pill_badge(
@@ -88,7 +86,7 @@ pub fn activity_page() -> impl IntoElement {
                                                         BadgeTone::Warning,
                                                     ),
                                                     EnginePhase::Error(_) => pill_badge(
-                                                        SharedString::from("FAULT"),
+                                                        SharedString::from("ERROR"),
                                                         BadgeTone::Danger,
                                                     ),
                                                     EnginePhase::Stopped => pill_badge(
@@ -102,26 +100,23 @@ pub fn activity_page() -> impl IntoElement {
                                                 let api = store.active_api_base.get();
                                                 if store.phase.get().is_running() && !api.is_empty()
                                                 {
-                                                    let stale_note = if store.snapshot.get().stale {
-                                                        " (stale snapshot — retrying)"
+                                                    let stale = if store.snapshot.get().stale {
+                                                        " · stale"
                                                     } else {
                                                         ""
                                                     };
-                                                    SharedString::from(format!(
-                                                        "REST telemetry: {api} · Mode: {}{stale_note}",
-                                                        store.outbound_mode.get().label()
-                                                    ))
+                                                    SharedString::from(format!("{api}{stale}"))
                                                 } else {
                                                     let sum = store.parsed_summary.get();
                                                     SharedString::from(format!(
-                                                        "{} inbound(s), {} outbound(s), default route → '{}'",
+                                                        "{} in · {} out",
                                                         sum.inbounds.len(),
                                                         sum.outbounds.len(),
-                                                        sum.default_outbound
                                                     ))
                                                 }
                                             })
-                                            .text_size(px(12.0))
+                                            .text_size(px(11.5))
+                                            .font_family(move || mono_family())
                                             .text_color(move || theme().muted_foreground),
                                         ),
                                 ),
@@ -131,9 +126,9 @@ pub fn activity_page() -> impl IntoElement {
                                 .flex_row()
                                 .items_center()
                                 .gap(px(8.0))
-                                .child(action_btn(
-                                    SharedString::from("Benchmark"),
-                                    Some(icons::ICON_BOLT),
+                                .child(icon_btn(
+                                    icons::ICON_BOLT,
+                                    "Benchmark",
                                     BtnVariant::Outline,
                                     false,
                                     move || store.probe_all_outbounds(),
@@ -144,9 +139,9 @@ pub fn activity_page() -> impl IntoElement {
                                             && store.backend_mode.get() == BackendMode::Embedded
                                     },
                                     move || {
-                                        action_btn(
-                                            SharedString::from("Reload Core"),
-                                            Some(icons::ICON_REFRESH),
+                                        icon_btn(
+                                            icons::ICON_REFRESH,
+                                            "Reload Core",
                                             BtnVariant::Secondary,
                                             false,
                                             move || store.reload_engine(),
@@ -158,22 +153,24 @@ pub fn activity_page() -> impl IntoElement {
                                         move || store.phase.get().is_running(),
                                         move || {
                                             action_btn(
-                                                SharedString::from("Stop Engine"),
+                                                SharedString::from("Stop"),
                                                 Some(icons::ICON_STOP),
                                                 BtnVariant::Destructive,
                                                 false,
                                                 move || store.stop_engine(),
                                             )
+                                            .test_id("engine-stop")
                                         },
                                     )
                                     .otherwise(move || {
                                         action_btn(
-                                            SharedString::from("Start Engine"),
+                                            SharedString::from("Start"),
                                             Some(icons::ICON_PLAY),
                                             BtnVariant::Primary,
                                             false,
                                             move || store.start_engine(),
                                         )
+                                        .test_id("engine-start")
                                     }),
                                 ),
                         ),
@@ -199,35 +196,34 @@ pub fn activity_page() -> impl IntoElement {
                 .flex_row()
                 .gap(px(12.0))
                 .child(metric_card(
-                    "DOWNLOAD",
+                    icons::ICON_ARROW_DOWN,
+                    "DOWN",
                     move || SharedString::from(format_rate(store.snapshot.get().download_bps)),
                     move || {
                         let s = store.snapshot.get();
                         SharedString::from(format!(
-                            "Total {}  (TCP {} · UDP {})",
+                            "∑ {}",
                             format_bytes(s.total_tcp_down.saturating_add(s.total_udp_down)),
-                            format_bytes(s.total_tcp_down),
-                            format_bytes(s.total_udp_down),
                         ))
                     },
                     move || token_color("download"),
                 ))
                 .child(metric_card(
-                    "UPLOAD",
+                    icons::ICON_ARROW_UP,
+                    "UP",
                     move || SharedString::from(format_rate(store.snapshot.get().upload_bps)),
                     move || {
                         let s = store.snapshot.get();
                         SharedString::from(format!(
-                            "Total {}  (TCP {} · UDP {})",
+                            "∑ {}",
                             format_bytes(s.total_tcp_up.saturating_add(s.total_udp_up)),
-                            format_bytes(s.total_tcp_up),
-                            format_bytes(s.total_udp_up),
                         ))
                     },
                     move || token_color("upload"),
                 ))
                 .child(metric_card(
-                    "ACTIVE SESSIONS",
+                    icons::ICON_CONNECTIONS,
+                    "SESSIONS",
                     move || {
                         let s = store.snapshot.get();
                         SharedString::from(
@@ -237,14 +233,15 @@ pub fn activity_page() -> impl IntoElement {
                     move || {
                         let s = store.snapshot.get();
                         SharedString::from(format!(
-                            "{} TCP sessions · {} UDP associations",
+                            "{} TCP · {} UDP",
                             s.active_tcp_sessions, s.active_udp_sessions
                         ))
                     },
                     move || theme().foreground,
                 ))
                 .child(metric_card(
-                    "TOKIO & MEMORY",
+                    icons::ICON_CPU,
+                    "RUNTIME",
                     move || match store.snapshot.get().tokio {
                         Some(tok) => SharedString::from(format!("{} tasks", tok.num_alive_tasks)),
                         None => SharedString::from("—"),
@@ -253,8 +250,8 @@ pub fn activity_page() -> impl IntoElement {
                         let snap = store.snapshot.get();
                         let tok_part = snap
                             .tokio
-                            .map(|t| format!("{} workers · q={}", t.num_workers, t.global_queue_depth))
-                            .unwrap_or_else(|| "Runtime idle".to_owned());
+                            .map(|t| format!("{}w · q={}", t.num_workers, t.global_queue_depth))
+                            .unwrap_or_else(|| "Idle".to_owned());
                         let mem_part = snap
                             .memory
                             .map(|m| format!(" · {}", format_bytes(m.allocated_bytes)))
@@ -276,35 +273,35 @@ pub fn activity_page() -> impl IntoElement {
                         .justify_between()
                         .child(
                             view()
-                                .flex_col()
-                                .gap(px(2.0))
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.0))
                                 .child(
-                                    text("Real-Time Network Traffic")
+                                    icons::icon(icons::ICON_ACTIVITY, 14.0)
+                                        .text_color(move || theme().primary),
+                                )
+                                .child(
+                                    text("Traffic")
                                         .text_size(px(13.5))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(move || theme().foreground),
-                                )
-                                .child(
-                                    text("Rolling 60-sample payload rate computed from monotonic inbound deltas")
-                                        .text_size(px(11.5))
-                                        .text_color(move || theme().muted_foreground),
                                 ),
                         )
                         .child(
                             view()
                                 .flex_row()
                                 .items_center()
-                                .gap(px(14.0))
-                                .child(legend_dot("Download", "download"))
-                                .child(legend_dot("Upload", "upload"))
+                                .gap(px(12.0))
+                                .child(legend_dot("Down", "download"))
+                                .child(legend_dot("Up", "upload"))
                                 .child(
                                     text(move || {
                                         let peak = store.history.get().iter().fold(0.0_f64, |m, s| {
                                             m.max(s.download_bps).max(s.upload_bps)
                                         });
-                                        SharedString::from(format!("Peak {}", format_rate(peak)))
+                                        SharedString::from(format!("↑ {}", format_rate(peak)))
                                     })
-                                    .text_size(px(11.5))
+                                    .text_size(px(11.0))
                                     .font_family(move || mono_family())
                                     .tabular_nums()
                                     .text_color(move || theme().muted_foreground),
@@ -325,7 +322,11 @@ pub fn activity_page() -> impl IntoElement {
                         .flex_1()
                         .flex_col()
                         .gap(px(8.0))
-                        .child(section_heading("INBOUND LISTENERS & TRAFFIC", None))
+                        .child(section_heading_icon(
+                            Some(icons::ICON_SERVER),
+                            "INBOUNDS",
+                            None,
+                        ))
                         .child(
                             surface_card()
                                 .p(px(12.0))
@@ -335,7 +336,7 @@ pub fn activity_page() -> impl IntoElement {
                                     let snap = store.snapshot.get();
                                     if sum.inbounds.is_empty() {
                                         return vec![
-                                            text("No inbound listeners configured in this profile.")
+                                            text("None")
                                                 .text_size(px(12.0))
                                                 .text_color(move || theme().muted_foreground)
                                                 .into_element(),
@@ -422,7 +423,7 @@ pub fn activity_page() -> impl IntoElement {
                                                         )
                                                         .child(
                                                             text(SharedString::from(format!(
-                                                                "{} TCP · {} UDP active",
+                                                                "{}T · {}U",
                                                                 live.tcp_conns, live.udp_conns
                                                             )))
                                                             .text_size(px(10.5))
@@ -443,12 +444,13 @@ pub fn activity_page() -> impl IntoElement {
                         .flex_1()
                         .flex_col()
                         .gap(px(8.0))
-                        .child(section_heading(
-                            "OUTBOUND ROUTES & QUIC LINK",
+                        .child(section_heading_icon(
+                            Some(icons::ICON_POLICY),
+                            "OUTBOUNDS",
                             Some(
-                                action_btn(
-                                    SharedString::from("Open Policy"),
-                                    None,
+                                icon_btn(
+                                    icons::ICON_ARROW_RIGHT,
+                                    "Open Policy",
                                     BtnVariant::Ghost,
                                     true,
                                     move || store.active_tab.set(NavTab::Policy),
@@ -484,21 +486,20 @@ pub fn activity_page() -> impl IntoElement {
                                                     .cloned()
                                                     .or(ob.selected.clone())
                                                     .unwrap_or_else(|| "—".to_owned());
-                                                format!("Selected → {cur}")
+                                                format!("→ {cur}")
                                             } else if let Some(quic) = rt
                                                 .and_then(|r| r.quality.as_ref())
                                                 .and_then(|q| q.sq_conn_stats.as_ref())
                                                 .and_then(|sq| sq.uplink.as_ref())
                                             {
                                                 format!(
-                                                    "{} · QUIC RTT {} ms · MTU {} · Loss {:.1}%",
+                                                    "{} · {}ms · {:.1}%",
                                                     ob.endpoint,
                                                     quic.rtt,
-                                                    quic.current_mtu,
                                                     quic.loss_percent()
                                                 )
                                             } else if let Some(sni) = &ob.sni {
-                                                format!("{} · SNI {}", ob.endpoint, sni)
+                                                format!("{} · {}", ob.endpoint, sni)
                                             } else {
                                                 ob.endpoint.clone()
                                             };
@@ -561,21 +562,29 @@ pub fn activity_page() -> impl IntoElement {
 }
 
 fn metric_card(
+    icon_markup: &'static str,
     title: &'static str,
     value_fn: impl Fn() -> SharedString + 'static,
     sub_fn: impl Fn() -> SharedString + 'static,
-    accent_fn: impl Fn() -> AdaptiveColor + 'static,
+    accent_fn: impl Fn() -> AdaptiveColor + Copy + 'static,
 ) -> View {
     surface_card()
         .flex_1()
         .p(px(14.0))
         .gap(px(5.0))
         .child(
-            text(title)
-                .text_size(px(10.5))
-                .font_weight(FontWeight::BOLD)
-                .letter_spacing(px(0.6))
-                .text_color(move || theme().muted_foreground),
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(5.0))
+                .child(icons::icon(icon_markup, 12.5).text_color(accent_fn))
+                .child(
+                    text(title)
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::BOLD)
+                        .letter_spacing(px(0.6))
+                        .text_color(move || theme().muted_foreground),
+                ),
         )
         .child(
             text(value_fn)

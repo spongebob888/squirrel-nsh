@@ -1,7 +1,7 @@
 pub mod charts;
 pub mod icons;
 
-use nsh_base::{button, input, theme};
+use nsh_base::{ButtonElement, button, input, theme};
 use nsh_core::prelude::*;
 
 use crate::models::ProbeResult;
@@ -70,7 +70,7 @@ pub fn pill_badge(label: impl IntoReactive<SharedString>, tone: BadgeTone) -> Vi
 /// Surge color-coded latency badge (`34 ms` green, `210 ms` amber, `520 ms` / `Timeout` red).
 pub fn latency_pill(probe: Option<&ProbeResult>, is_probing: bool) -> View {
     if is_probing {
-        return pill_badge(SharedString::from("Testing…"), BadgeTone::Primary);
+        return pill_badge(SharedString::from("…"), BadgeTone::Primary);
     }
     match probe {
         Some(p) if p.status == "ok" => {
@@ -88,9 +88,9 @@ pub fn latency_pill(probe: Option<&ProbeResult>, is_probing: bool) -> View {
             pill_badge(SharedString::from("Timeout"), BadgeTone::Danger)
         }
         Some(p) if !p.status.is_empty() => {
-            pill_badge(SharedString::from("Failed"), BadgeTone::Danger)
+            pill_badge(SharedString::from("Err"), BadgeTone::Danger)
         }
-        _ => pill_badge(SharedString::from("— ms"), BadgeTone::Neutral),
+        _ => pill_badge(SharedString::from("—"), BadgeTone::Neutral),
     }
 }
 
@@ -105,19 +105,58 @@ pub fn surface_card() -> View {
         .shadow_2xs()
 }
 
-/// Section title heading above grouped Surge cards.
+/// Compact hover tooltip chip for icon-only buttons.
+pub fn tooltip_chip(label: &'static str) -> View {
+    view()
+        .px(px(8.0))
+        .py(px(4.0))
+        .rounded_md()
+        .bg(move || theme().popover)
+        .border_1()
+        .border_color(move || theme().border)
+        .shadow_xs()
+        .child(
+            text(label)
+                .text_size(px(11.0))
+                .font_weight(FontWeight::MEDIUM)
+                .whitespace_nowrap()
+                .text_color(move || theme().popover_foreground),
+        )
+}
+
+/// Section title heading above grouped Surge cards, with an optional leading icon.
 pub fn section_heading(title: &'static str, right: Option<AnyElement>) -> View {
+    section_heading_icon(None, title, right)
+}
+
+pub fn section_heading_icon(
+    icon_markup: Option<&'static str>,
+    title: &'static str,
+    right: Option<AnyElement>,
+) -> View {
     view()
         .flex_row()
         .items_center()
         .justify_between()
         .child(
-            text(title)
-                .text_size(px(11.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .uppercase()
-                .letter_spacing(px(0.6))
-                .text_color(move || theme().muted_foreground),
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .when_some(icon_markup, |v, svg_str| {
+                    v.child(
+                        icons::icon(svg_str, 13.0)
+                            .text_color(move || theme().muted_foreground),
+                    )
+                })
+                .child(
+                    text(title)
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .uppercase()
+                        .letter_spacing(px(0.6))
+                        .text_color(move || theme().muted_foreground),
+                ),
         )
         .when_some(right, |v, el| v.child(el))
 }
@@ -131,6 +170,62 @@ pub enum BtnVariant {
     Destructive,
 }
 
+/// Compact icon-only button with hover tooltip and accessibility label.
+pub fn icon_btn(
+    icon_markup: &'static str,
+    aria_label: &'static str,
+    variant: BtnVariant,
+    compact: bool,
+    on_click: impl Fn() + 'static,
+) -> ButtonElement {
+    let (pad, icon_sz) = if compact { (6.0, 14.0) } else { (7.5, 15.0) };
+
+    button()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .p(px(pad))
+        .rounded_lg()
+        .cursor_pointer()
+        .accessibility_label(aria_label)
+        .tooltip(tooltip_chip(aria_label))
+        .bg(move || match variant {
+            BtnVariant::Primary => theme().primary,
+            BtnVariant::Secondary => theme().secondary,
+            BtnVariant::Outline => theme().card,
+            BtnVariant::Ghost => AdaptiveColor::TRANSPARENT,
+            BtnVariant::Destructive => token_color("danger-soft"),
+        })
+        .when(matches!(variant, BtnVariant::Outline), |b| {
+            b.border_1().border_color(move || theme().border)
+        })
+        .hover(move |s| {
+            s.bg(move || match variant {
+                BtnVariant::Primary => theme().primary.opacity(0.90),
+                BtnVariant::Secondary => theme().accent,
+                BtnVariant::Outline => theme().muted,
+                BtnVariant::Ghost => theme().secondary,
+                BtnVariant::Destructive => token_color("danger").opacity(0.18),
+            })
+        })
+        .active(move |s| {
+            s.bg(move || match variant {
+                BtnVariant::Primary => theme().primary.opacity(0.82),
+                BtnVariant::Secondary => theme().accent.opacity(0.85),
+                BtnVariant::Outline => theme().accent,
+                BtnVariant::Ghost => theme().accent,
+                BtnVariant::Destructive => token_color("danger").opacity(0.26),
+            })
+        })
+        .on_press(move || on_click())
+        .child(icons::icon(icon_markup, icon_sz).text_color(move || match variant {
+            BtnVariant::Primary => theme().primary_foreground,
+            BtnVariant::Secondary => theme().secondary_foreground,
+            BtnVariant::Outline | BtnVariant::Ghost => theme().foreground,
+            BtnVariant::Destructive => token_color("danger"),
+        }))
+}
+
 /// App-owned styled button built on `nsh_base::button()`.
 pub fn action_btn(
     label: impl IntoReactive<SharedString>,
@@ -138,7 +233,7 @@ pub fn action_btn(
     variant: BtnVariant,
     compact: bool,
     on_click: impl Fn() + 'static,
-) -> impl IntoElement {
+) -> ButtonElement {
     let (px_val, py_val, font_sz) = if compact {
         (10.0, 5.0, 12.0)
     } else {

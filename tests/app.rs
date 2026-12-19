@@ -33,29 +33,28 @@ fn surge_ui_navigation_policy_and_profiles_work_headless() {
 
     // 1. Surge Sidebar + Activity Dashboard
     app.wait_for("Squirrel").unwrap();
-    app.wait_for("Real-Time Network Traffic").unwrap();
-    app.wait_for("INBOUND LISTENERS & TRAFFIC").unwrap();
+    app.wait_for("Traffic").unwrap();
+    app.wait_for("INBOUNDS").unwrap();
     app.wait_for("SOCKS / Mixed + Rules").unwrap();
 
-    // 2. Navigate to Policy Groups & switch active selector member
-    app.press("Policy Groups").unwrap();
-    app.wait_for("SELECT GROUP").unwrap();
-    app.wait_for("OUTBOUND ENDPOINTS & 0-RTT QUIC TELEMETRY")
-        .unwrap();
-    app.press("Direct Outbound").unwrap();
-    app.wait_for("Current: direct · 2 member(s)").unwrap();
+    // 2. Navigate to Policy & switch active selector member
+    app.press("Policy").unwrap();
+    app.wait_for("→ proxy").unwrap();
+    app.wait_for("OUTBOUNDS").unwrap();
+    app.press("direct").unwrap();
+    app.wait_for("→ direct").unwrap();
 
-    // 3. Navigate to Clients & Sessions
-    app.press("Clients & Sessions").unwrap();
-    app.wait_for("DESTINATION / SNIFFED HOST").unwrap();
+    // 3. Navigate to Sessions
+    app.press("Sessions").unwrap();
+    app.wait_for("HOST").unwrap();
 
-    // 4. Navigate to Requests & Trace
-    app.press("Requests & Trace").unwrap();
-    app.wait_for("TIME / LEVEL / REQ · EVENT STREAM").unwrap();
+    // 4. Navigate to Logs
+    app.press("Logs").unwrap();
+    app.wait_for("EVENTS").unwrap();
 
-    // 5. Navigate to Rules & DNS
-    app.press("Rules & DNS").unwrap();
-    app.wait_for("Lua Request Router").unwrap();
+    // 5. Navigate to Rules
+    app.press("Rules").unwrap();
+    app.wait_for("Router").unwrap();
     app.wait_for("return function(ctx)").unwrap();
     let lua_editor = app
         .screen()
@@ -67,12 +66,12 @@ fn surge_ui_navigation_policy_and_profiles_work_headless() {
         "rules Lua editor should fill its container, got {:?}",
         lua_editor.bounds
     );
-    app.wait_for("ROUTER DATABASES & LIVE CUSTOM LISTS").unwrap();
+    app.wait_for("DATABASES").unwrap();
 
     // 6. Navigate to Profiles, validate YAML, create new profile
     app.press("Profiles").unwrap();
-    app.wait_for("ShadowQUIC YAML Editor").unwrap();
-    app.wait_for("VALID YAML").unwrap();
+    app.wait_for("YAML").unwrap();
+    app.wait_for("VALID").unwrap();
     app.wait_for("text:inbounds:").unwrap();
     let yaml_editor = app
         .screen()
@@ -84,15 +83,13 @@ fn surge_ui_navigation_policy_and_profiles_work_headless() {
         "profile YAML editor should fill its container, got {:?}",
         yaml_editor.bounds
     );
-    app.press("+ Direct Test").unwrap();
+    app.press("id:create-direct-profile").unwrap();
     app.wait_for("Created profile 'Direct Test'.").unwrap();
 
-    // 7. Navigate to Tools & Admin and switch Light/Dark appearance
-    app.press("Tools & Admin").unwrap();
-    app.wait_for("ENGINE BACKEND & EXTERNAL API CONTROLLER")
-        .unwrap();
-    app.wait_for("REMOTE SERVER USER ADMINISTRATION (SHADOWQUIC / SUNNYQUIC)")
-        .unwrap();
+    // 7. Navigate to Tools and switch Light/Dark appearance
+    app.press("Tools").unwrap();
+    app.wait_for("BACKEND").unwrap();
+    app.wait_for("ADMIN").unwrap();
     app.press("Dark").unwrap();
     app.press("Light").unwrap();
 }
@@ -235,11 +232,11 @@ log-level: "info"
 
     let mut app = Headless::start(cfg).expect("start headless NSH engine");
     app.wait_for("STOPPED").unwrap();
-    app.press("Start Engine").unwrap();
-    app.wait_for("ENGINE ACTIVE").unwrap();
+    app.press("id:engine-start").unwrap();
+    app.wait_for("ACTIVE").unwrap();
 
     // Stop cleanly from the UI
-    app.press("Stop Engine").unwrap();
+    app.press("id:engine-stop").unwrap();
     app.wait_for("STOPPED").unwrap();
 }
 
@@ -293,8 +290,8 @@ log-level: "info"
 
     let mut app = Headless::start(cfg).expect("start headless NSH engine");
     app.wait_for("Squirrel").unwrap();
-    app.press("Rules & DNS").unwrap();
-    app.wait_for("EXTERNAL FILE").unwrap();
+    app.press("Rules").unwrap();
+    app.wait_for("FILE").unwrap();
     app.wait_for("-- initial router script").unwrap();
 
     let lua_editor = app
@@ -316,7 +313,7 @@ log-level: "info"
     )
     .unwrap();
     app.wait_for("UNSAVED").unwrap();
-    app.press("Save Script").unwrap();
+    app.press("label:Save Script").unwrap();
     app.wait_for(&format!(
         "Saved router script to {}.",
         script_path.display()
@@ -335,6 +332,6 @@ log-level: "info"
         "-- updated externally\nreturn function(ctx)\n  return \"direct\"\nend\n",
     )
     .unwrap();
-    app.press("Reload File").unwrap();
+    app.press("label:Reload File").unwrap();
     app.wait_for("-- updated externally").unwrap();
 }

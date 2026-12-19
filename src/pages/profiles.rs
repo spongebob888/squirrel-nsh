@@ -5,7 +5,7 @@ use crate::{
     models::BackendMode,
     store::use_store,
     ui::{
-        BadgeTone, BtnVariant, action_btn, icons, mono_family, pill_badge, styled_input,
+        BadgeTone, BtnVariant, action_btn, icon_btn, icons, mono_family, pill_badge, styled_input,
         surface_card, token_color,
     },
 };
@@ -42,10 +42,20 @@ pub fn profiles_page() -> impl IntoElement {
                         .justify_between()
                         .gap(px(8.0))
                         .child(
-                            text("Configuration Profiles")
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(move || theme().foreground),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.0))
+                                .child(
+                                    icons::icon(icons::ICON_PROFILES, 14.5)
+                                        .text_color(move || theme().primary),
+                                )
+                                .child(
+                                    text("Profiles")
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(move || theme().foreground),
+                                ),
                         )
                         .child(
                             view()
@@ -53,50 +63,53 @@ pub fn profiles_page() -> impl IntoElement {
                                 .items_center()
                                 .gap(px(6.0))
                                 .child(action_btn(
-                                    SharedString::from("+ Mixed Proxy"),
-                                    None,
+                                    SharedString::from("Mixed"),
+                                    Some(icons::ICON_PLUS),
                                     BtnVariant::Secondary,
                                     true,
                                     move || store.create_profile("Mixed + Rules", "mixed"),
                                 ))
                                 .child(action_btn(
-                                    SharedString::from("+ TUN Enhanced"),
-                                    None,
+                                    SharedString::from("TUN"),
+                                    Some(icons::ICON_PLUS),
                                     BtnVariant::Secondary,
                                     true,
                                     move || store.create_profile("TUN + FakeIP", "tun"),
                                 ))
-                                .child(action_btn(
-                                    SharedString::from("+ Direct Test"),
-                                    None,
-                                    BtnVariant::Secondary,
-                                    true,
-                                    move || store.create_profile("Direct Test", "direct"),
-                                ))
-                                .child(action_btn(
-                                    SharedString::from("Duplicate"),
-                                    None,
+                                .child(
+                                    action_btn(
+                                        SharedString::from("Direct"),
+                                        Some(icons::ICON_PLUS),
+                                        BtnVariant::Secondary,
+                                        true,
+                                        move || store.create_profile("Direct Test", "direct"),
+                                    )
+                                    .test_id("create-direct-profile"),
+                                )
+                                .child(icon_btn(
+                                    icons::ICON_COPY,
+                                    "Duplicate",
                                     BtnVariant::Outline,
                                     true,
                                     move || store.duplicate_active_profile(),
                                 ))
-                                .child(action_btn(
-                                    SharedString::from("Import File"),
-                                    None,
+                                .child(icon_btn(
+                                    icons::ICON_UPLOAD,
+                                    "Import File",
                                     BtnVariant::Outline,
                                     true,
                                     move || store.import_yaml_file(),
                                 ))
-                                .child(action_btn(
-                                    SharedString::from("Export"),
-                                    Some(icons::ICON_DOWNLOAD),
+                                .child(icon_btn(
+                                    icons::ICON_DOWNLOAD,
+                                    "Export",
                                     BtnVariant::Outline,
                                     true,
                                     move || store.export_yaml_file(),
                                 ))
-                                .child(action_btn(
-                                    SharedString::from("Delete"),
-                                    None,
+                                .child(icon_btn(
+                                    icons::ICON_TRASH,
+                                    "Delete",
                                     BtnVariant::Destructive,
                                     true,
                                     move || store.delete_active_profile(),
@@ -168,7 +181,7 @@ pub fn profiles_page() -> impl IntoElement {
         // 2. Rename & Remote Subscription URL Card
         .child(
             surface_card()
-                .p(px(14.0))
+                .p(px(12.0))
                 .flex_row()
                 .items_center()
                 .gap(px(12.0))
@@ -178,17 +191,15 @@ pub fn profiles_page() -> impl IntoElement {
                         .items_center()
                         .gap(px(6.0))
                         .child(
-                            text("Name:")
-                                .text_size(px(12.0))
-                                .font_weight(FontWeight::MEDIUM)
+                            icons::icon(icons::ICON_PENCIL, 14.0)
                                 .text_color(move || theme().muted_foreground),
                         )
                         .child(
-                            styled_input(rename_input, "Profile Name", false, false).w(px(190.0)),
+                            styled_input(rename_input, "Name", false, false).w(px(190.0)),
                         )
-                        .child(action_btn(
-                            SharedString::from("Rename"),
-                            None,
+                        .child(icon_btn(
+                            icons::ICON_CHECK,
+                            "Rename",
                             BtnVariant::Outline,
                             true,
                             move || store.rename_active_profile(&rename_input.get_untracked()),
@@ -201,23 +212,21 @@ pub fn profiles_page() -> impl IntoElement {
                         .items_center()
                         .gap(px(6.0))
                         .child(
-                            text("Subscription URL:")
-                                .text_size(px(12.0))
-                                .font_weight(FontWeight::MEDIUM)
+                            icons::icon(icons::ICON_LINK, 14.0)
                                 .text_color(move || theme().muted_foreground),
                         )
                         .child(
                             styled_input(
                                 sub_url_input,
-                                "https://example.com/shadowquic-profile.yaml",
+                                "https://…/profile.yaml",
                                 false,
                                 true,
                             )
                             .flex_1(),
                         )
-                        .child(action_btn(
-                            SharedString::from("Download YAML"),
-                            Some(icons::ICON_DOWNLOAD),
+                        .child(icon_btn(
+                            icons::ICON_DOWNLOAD,
+                            "Download YAML",
                             BtnVariant::Secondary,
                             true,
                             move || store.download_profile_url(sub_url_input.get_untracked()),
@@ -240,7 +249,11 @@ pub fn profiles_page() -> impl IntoElement {
                                 .items_center()
                                 .gap(px(8.0))
                                 .child(
-                                    text("ShadowQUIC YAML Editor")
+                                    icons::icon(icons::ICON_CODE, 14.5)
+                                        .text_color(move || theme().primary),
+                                )
+                                .child(
+                                    text("YAML")
                                         .text_size(px(13.5))
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(move || theme().foreground),
@@ -248,12 +261,12 @@ pub fn profiles_page() -> impl IntoElement {
                                 .child(dynamic(move || {
                                     if store.parsed_summary.get().valid {
                                         pill_badge(
-                                            SharedString::from("VALID YAML"),
+                                            SharedString::from("VALID"),
                                             BadgeTone::Success,
                                         )
                                     } else {
                                         pill_badge(
-                                            SharedString::from("VALIDATION ERROR"),
+                                            SharedString::from("INVALID"),
                                             BadgeTone::Danger,
                                         )
                                     }
@@ -262,7 +275,7 @@ pub fn profiles_page() -> impl IntoElement {
                                     move || store.yaml_dirty.get(),
                                     move || {
                                         pill_badge(
-                                            SharedString::from("UNSAVED DRAFT"),
+                                            SharedString::from("UNSAVED"),
                                             BadgeTone::Warning,
                                         )
                                     },
@@ -272,19 +285,19 @@ pub fn profiles_page() -> impl IntoElement {
                             view()
                                 .flex_row()
                                 .items_center()
-                                .gap(px(8.0))
-                                .child(action_btn(
-                                    SharedString::from("Validate"),
-                                    Some(icons::ICON_CHECK),
+                                .gap(px(6.0))
+                                .child(icon_btn(
+                                    icons::ICON_CHECK,
+                                    "Validate",
                                     BtnVariant::Outline,
                                     true,
                                     move || {
                                         store.validate_draft();
                                     },
                                 ))
-                                .child(action_btn(
-                                    SharedString::from("Save Profile"),
-                                    None,
+                                .child(icon_btn(
+                                    icons::ICON_SAVE,
+                                    "Save Profile",
                                     BtnVariant::Primary,
                                     true,
                                     move || {
@@ -297,9 +310,9 @@ pub fn profiles_page() -> impl IntoElement {
                                             && store.backend_mode.get() == BackendMode::Embedded
                                     },
                                     move || {
-                                        action_btn(
-                                            SharedString::from("Save & Reload Core"),
-                                            Some(icons::ICON_REFRESH),
+                                        icon_btn(
+                                            icons::ICON_REFRESH,
+                                            "Save & Reload Core",
                                             BtnVariant::Secondary,
                                             true,
                                             move || store.reload_engine(),

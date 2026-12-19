@@ -5,7 +5,7 @@ use crate::{
     models::NavTab,
     store::use_store,
     ui::{
-        BadgeTone, BtnVariant, action_btn, icons, mono_family, pill_badge, section_heading,
+        BadgeTone, BtnVariant, icon_btn, icons, mono_family, pill_badge, section_heading_icon,
         styled_input, surface_card, token_color,
     },
 };
@@ -25,7 +25,7 @@ pub fn rules_page() -> impl IntoElement {
         // 1. Router Script & Default Outbound Card
         .child(
             surface_card()
-                .p(px(16.0))
+                .p(px(14.0))
                 .gap(px(10.0))
                 .child(
                     view()
@@ -39,15 +39,19 @@ pub fn rules_page() -> impl IntoElement {
                                 .items_center()
                                 .gap(px(8.0))
                                 .child(
-                                    text("Lua Request Router")
-                                        .text_size(px(14.5))
+                                    icons::icon(icons::ICON_CODE, 15.0)
+                                        .text_color(move || theme().primary),
+                                )
+                                .child(
+                                    text("Router")
+                                        .text_size(px(14.0))
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(move || theme().foreground),
                                 )
                                 .child(pill_badge(
                                     move || {
                                         SharedString::from(format!(
-                                            "Fallback → {}",
+                                            "→ {}",
                                             store.parsed_summary.get().default_outbound
                                         ))
                                     },
@@ -57,7 +61,7 @@ pub fn rules_page() -> impl IntoElement {
                                     move || store.router_script_resolved_path.get().is_some(),
                                     move || {
                                         pill_badge(
-                                            SharedString::from("EXTERNAL FILE"),
+                                            SharedString::from("FILE"),
                                             BadgeTone::Success,
                                         )
                                     },
@@ -76,16 +80,16 @@ pub fn rules_page() -> impl IntoElement {
                             view()
                                 .flex_row()
                                 .items_center()
-                                .gap(px(8.0))
+                                .gap(px(6.0))
                                 .child(when(
                                     move || {
                                         let sum = store.parsed_summary.get();
                                         sum.router_lua.is_none() && sum.router_path.is_some()
                                     },
                                     move || {
-                                        action_btn(
-                                            SharedString::from("Reload File"),
-                                            Some(icons::ICON_REFRESH),
+                                        icon_btn(
+                                            icons::ICON_REFRESH,
+                                            "Reload File",
                                             BtnVariant::Outline,
                                             true,
                                             move || store.reload_router_script(),
@@ -95,9 +99,9 @@ pub fn rules_page() -> impl IntoElement {
                                 .child(when(
                                     move || store.router_script_resolved_path.get().is_some(),
                                     move || {
-                                        action_btn(
-                                            SharedString::from("Save Script"),
-                                            Some(icons::ICON_CHECK),
+                                        icon_btn(
+                                            icons::ICON_SAVE,
+                                            "Save Script",
                                             BtnVariant::Primary,
                                             true,
                                             move || {
@@ -106,9 +110,9 @@ pub fn rules_page() -> impl IntoElement {
                                         )
                                     },
                                 ))
-                                .child(action_btn(
-                                    SharedString::from("Edit in Profile YAML"),
-                                    None,
+                                .child(icon_btn(
+                                    icons::ICON_PROFILES,
+                                    "Edit in Profile YAML",
                                     BtnVariant::Outline,
                                     true,
                                     move || store.active_tab.set(NavTab::Profiles),
@@ -120,23 +124,20 @@ pub fn rules_page() -> impl IntoElement {
                         view()
                             .flex_row()
                             .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
+                            .gap(px(6.0))
                             .px(px(10.0))
-                            .py(px(6.0))
+                            .py(px(5.5))
                             .rounded_lg()
                             .bg(move || token_color("surface-subtle"))
+                            .child(
+                                icons::icon(icons::ICON_PROFILES, 12.5)
+                                    .text_color(move || theme().muted_foreground),
+                            )
                             .child(
                                 text(SharedString::from(path.display().to_string()))
                                     .text_size(px(11.5))
                                     .font_family(move || mono_family())
                                     .truncate()
-                                    .text_color(move || theme().foreground),
-                            )
-                            .child(
-                                text("Auto-reloads on save while running")
-                                    .text_size(px(11.0))
-                                    .whitespace_nowrap()
                                     .text_color(move || theme().muted_foreground),
                             )
                     })
@@ -229,7 +230,11 @@ pub fn rules_page() -> impl IntoElement {
                 ),
         )
         // 2. Router Databases (`custom` live rule lists + `country` / `geosite`)
-        .child(section_heading("ROUTER DATABASES & LIVE CUSTOM LISTS", None))
+        .child(section_heading_icon(
+            Some(icons::ICON_DATABASE),
+            "DATABASES",
+            None,
+        ))
         .child(dynamic(move || {
             let dbs = store.parsed_summary.get().databases;
             let live_rules = store.custom_db_rules.get();
@@ -237,10 +242,10 @@ pub fn rules_page() -> impl IntoElement {
             if dbs.is_empty() {
                 return vec![
                     surface_card()
-                        .p(px(14.0))
+                        .p(px(12.0))
                         .child(
-                            text("No router databases (GeoIP / GeoSite / Custom) configured in this profile.")
-                                .text_size(px(12.5))
+                            text("No databases")
+                                .text_size(px(12.0))
                                 .text_color(move || theme().muted_foreground),
                         )
                         .into_element(),
@@ -290,9 +295,9 @@ pub fn rules_page() -> impl IntoElement {
                                         ),
                                 )
                                 .when(is_custom, |v| {
-                                    v.child(action_btn(
-                                        SharedString::from("Load Live Rules"),
-                                        Some(icons::ICON_REFRESH),
+                                    v.child(icon_btn(
+                                        icons::ICON_REFRESH,
+                                        "Load Live Rules",
                                         BtnVariant::Secondary,
                                         true,
                                         move || store.refresh_custom_db(db_tag_refresh.clone()),
@@ -306,21 +311,21 @@ pub fn rules_page() -> impl IntoElement {
                                     .items_center()
                                     .gap(px(8.0))
                                     .child(
-                                        styled_input(new_list_name, "List (e.g. direct)", false, true)
-                                            .w(px(150.0)),
+                                        styled_input(new_list_name, "List", false, true)
+                                            .w(px(130.0)),
                                     )
                                     .child(
                                         styled_input(
                                             new_rule_expr,
-                                            "domain:example.org or ip:192.0.2.0/24",
+                                            "domain:example.org",
                                             false,
                                             true,
                                         )
                                         .flex_1(),
                                     )
-                                    .child(action_btn(
-                                        SharedString::from("Add Rule"),
-                                        Some(icons::ICON_PLUS),
+                                    .child(icon_btn(
+                                        icons::ICON_PLUS,
+                                        "Add Rule",
                                         BtnVariant::Primary,
                                         true,
                                         move || {
@@ -345,7 +350,7 @@ pub fn rules_page() -> impl IntoElement {
                                     .bg(move || token_color("surface-subtle"))
                                     .child(
                                         text(SharedString::from(format!(
-                                            "List '{}' ({} rules)",
+                                            "{} ({})",
                                             lst.name,
                                             lst.rules.len()
                                         )))
@@ -398,15 +403,19 @@ pub fn rules_page() -> impl IntoElement {
                 .collect::<Vec<_>>()
         }))
         // 3. DNS Servers
-        .child(section_heading("DNS SERVERS & FAKE-IP RESOLVERS", None))
+        .child(section_heading_icon(
+            Some(icons::ICON_CONNECTIONS),
+            "DNS",
+            None,
+        ))
         .child(dynamic(move || {
             let dns_list = store.parsed_summary.get().dns_servers;
             if dns_list.is_empty() {
                 return surface_card()
-                    .p(px(14.0))
+                    .p(px(12.0))
                     .child(
-                        text("Using default system DNS (no explicit 'dns:' resolvers configured).")
-                            .text_size(px(12.5))
+                        text("System DNS")
+                            .text_size(px(12.0))
                             .text_color(move || theme().muted_foreground),
                     )
                     .into_element();
@@ -418,9 +427,9 @@ pub fn rules_page() -> impl IntoElement {
                 .gap(px(12.0))
                 .children(dns_list.into_iter().map(|d| {
                     surface_card()
-                        .w(px(280.0))
-                        .p(px(13.0))
-                        .gap(px(5.0))
+                        .w(px(270.0))
+                        .p(px(12.0))
+                        .gap(px(4.0))
                         .child(
                             view()
                                 .flex_row()
@@ -445,7 +454,7 @@ pub fn rules_page() -> impl IntoElement {
                                 .text_color(move || theme().foreground),
                         )
                         .child(
-                            text(SharedString::from(format!("Bind: {}", d.bind_addr)))
+                            text(SharedString::from(d.bind_addr))
                                 .text_size(px(11.0))
                                 .font_family(move || mono_family())
                                 .text_color(move || theme().muted_foreground),

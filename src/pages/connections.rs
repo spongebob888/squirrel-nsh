@@ -5,8 +5,8 @@ use crate::{
     models::{ConnectionItem, format_bytes, format_duration_ms},
     store::use_store,
     ui::{
-        BadgeTone, mono_family, pill_badge, segmented_pills, styled_input, surface_card,
-        token_color,
+        BadgeTone, BtnVariant, icon_btn, icons, mono_family, pill_badge, segmented_pills,
+        styled_input, surface_card, token_color,
     },
 };
 
@@ -32,16 +32,26 @@ pub fn connections_page() -> impl IntoElement {
                         .items_center()
                         .gap(px(10.0))
                         .child(
-                            styled_input(
-                                store.conn_filter_query,
-                                "Filter by domain, IP, sniffer host, inbound or outbound…",
-                                false,
-                                false,
-                            )
-                            .w(px(340.0)),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(
+                                    icons::icon(icons::ICON_SEARCH, 14.0)
+                                        .text_color(move || theme().muted_foreground),
+                                )
+                                .child(
+                                    styled_input(
+                                        store.conn_filter_query,
+                                        "Filter…",
+                                        false,
+                                        false,
+                                    )
+                                    .w(px(280.0)),
+                                ),
                         )
                         .child(
-                            view().w(px(190.0)).child(segmented_pills(
+                            view().w(px(180.0)).child(segmented_pills(
                                 vec![("all", "All"), ("tcp", "TCP"), ("udp", "UDP")],
                                 move || match store.conn_filter_proto.get().as_str() {
                                     "tcp" => "tcp",
@@ -56,7 +66,7 @@ pub fn connections_page() -> impl IntoElement {
                     text(move || {
                         let s = store.snapshot.get();
                         SharedString::from(format!(
-                            "{} tracked ({} TCP · {} UDP)",
+                            "{} ({}T · {}U)",
                             s.connections.len(),
                             s.active_tcp_sessions,
                             s.active_udp_sessions
@@ -90,9 +100,9 @@ pub fn connections_page() -> impl IntoElement {
                                 .border_b_1()
                                 .border_b_color(move || theme().border)
                                 .child(col_header("PROTO", 64.0))
-                                .child(col_header_flex("DESTINATION / SNIFFED HOST"))
+                                .child(col_header_flex("HOST"))
                                 .child(col_header("ROUTE", 160.0))
-                                .child(col_header("1ST RESP", 76.0))
+                                .child(col_header("TTFB", 76.0))
                                 .child(col_header("TRAFFIC", 136.0))
                                 .child(col_header("AGE", 74.0)),
                         )
@@ -137,13 +147,19 @@ pub fn connections_page() -> impl IntoElement {
                                 return vec![
                                     view()
                                         .p(px(28.0))
+                                        .flex_row()
+                                        .gap(px(8.0))
                                         .items_center()
                                         .justify_center()
                                         .child(
+                                            icons::icon(icons::ICON_CONNECTIONS, 15.0)
+                                                .text_color(move || theme().muted_foreground),
+                                        )
+                                        .child(
                                             text(if store.phase.get().is_running() {
-                                                "No active sessions matching current filter."
+                                                "No sessions"
                                             } else {
-                                                "Engine is stopped — start ShadowQUIC or attach to an API to inspect live sessions."
+                                                "Stopped"
                                             })
                                             .text_size(px(12.5))
                                             .text_color(move || theme().muted_foreground),
@@ -300,36 +316,49 @@ pub fn connections_page() -> impl IntoElement {
                     let sniff_summary = match &conn.sniffer {
                         Some(s) => format!(
                             "{} {} ({})",
-                            s.protocol.as_deref().unwrap_or("unknown"),
+                            s.protocol.as_deref().unwrap_or("?"),
                             s.version.as_deref().unwrap_or(""),
                             s.domain.as_deref().unwrap_or("—")
                         ),
-                        None => "Not inspected / unavailable".to_owned(),
+                        None => "—".to_owned(),
                     };
 
                     Some(
                         surface_card()
-                            .w(px(290.0))
+                            .w(px(280.0))
                             .p(px(14.0))
-                            .gap(px(9.0))
+                            .gap(px(8.0))
                             .child(
-                                text("Session Inspector")
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(move || theme().foreground),
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        text("Session")
+                                            .text_size(px(13.5))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(move || theme().foreground),
+                                    )
+                                    .child(icon_btn(
+                                        icons::ICON_X,
+                                        "Close",
+                                        BtnVariant::Ghost,
+                                        true,
+                                        move || store.selected_connection_id.set(None),
+                                    )),
                             )
-                            .child(kv_row("Session ID", conn.id_key()))
-                            .child(kv_row("Protocol", conn.protocol.to_uppercase()))
+                            .child(kv_row("ID", conn.id_key()))
+                            .child(kv_row("Proto", conn.protocol.to_uppercase()))
                             .child(kv_row(
-                                "Client Source",
+                                "Source",
                                 conn.src.clone().unwrap_or_else(|| "—".to_owned()),
                             ))
                             .child(kv_row(
-                                "Target Domain",
+                                "Domain",
                                 conn.dst_domain.clone().unwrap_or_else(|| "—".to_owned()),
                             ))
                             .child(kv_row(
-                                "Target IP:Port",
+                                "IP:Port",
                                 format!(
                                     "{}:{}",
                                     conn.dst_ip.as_deref().unwrap_or("—"),
@@ -339,24 +368,24 @@ pub fn connections_page() -> impl IntoElement {
                                 ),
                             ))
                             .child(kv_row(
-                                "Inbound → Outbound",
+                                "Route",
                                 format!(
                                     "{} → {}",
                                     conn.inbound.as_deref().unwrap_or("—"),
                                     conn.outbound.as_deref().unwrap_or("—")
                                 ),
                             ))
-                            .child(kv_row("TLS/QUIC Sniffer", sniff_summary))
+                            .child(kv_row("Sniffer", sniff_summary))
                             .child(kv_row(
-                                "First Response",
+                                "TTFB",
                                 conn.first_response_ms
                                     .map(|m| format!("{m} ms"))
-                                    .unwrap_or_else(|| "Pending / N/A".to_owned()),
+                                    .unwrap_or_else(|| "—".to_owned()),
                             ))
                             .child(kv_row(
-                                "Downloaded / Uploaded",
+                                "Traffic",
                                 format!(
-                                    "{} / {}",
+                                    "▼{} ▲{}",
                                     format_bytes(conn.download_bytes.unwrap_or(0)),
                                     format_bytes(conn.upload_bytes.unwrap_or(0))
                                 ),

@@ -5,7 +5,7 @@ use crate::{
     models::LogRecord,
     store::use_store,
     ui::{
-        BadgeTone, BtnVariant, action_btn, icons, mono_family, pill_badge, segmented_pills,
+        BadgeTone, BtnVariant, icon_btn, icons, mono_family, pill_badge, segmented_pills,
         styled_input, surface_card, token_color,
     },
 };
@@ -32,16 +32,26 @@ pub fn requests_page() -> impl IntoElement {
                         .items_center()
                         .gap(px(10.0))
                         .child(
-                            styled_input(
-                                store.log_filter_query,
-                                "Search destination, req_id, event or target…",
-                                false,
-                                false,
-                            )
-                            .w(px(270.0)),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(
+                                    icons::icon(icons::ICON_SEARCH, 14.0)
+                                        .text_color(move || theme().muted_foreground),
+                                )
+                                .child(
+                                    styled_input(
+                                        store.log_filter_query,
+                                        "Search…",
+                                        false,
+                                        false,
+                                    )
+                                    .w(px(240.0)),
+                                ),
                         )
                         .child(
-                            view().w(px(330.0)).child(segmented_pills(
+                            view().w(px(310.0)).child(segmented_pills(
                                 vec![
                                     ("ALL", "All"),
                                     ("ERROR", "Err"),
@@ -66,34 +76,44 @@ pub fn requests_page() -> impl IntoElement {
                     view()
                         .flex_row()
                         .items_center()
-                        .gap(px(7.0))
+                        .gap(px(6.0))
                         .child(when(
                             move || store.paused_logs_snapshot.get().is_some(),
                             move || pill_badge(SharedString::from("PAUSED"), BadgeTone::Warning),
                         ))
-                        .child(action_btn(
-                            move || {
-                                if store.paused_logs_snapshot.get().is_some() {
-                                    SharedString::from("Resume")
-                                } else {
-                                    SharedString::from("Pause")
-                                }
-                            },
-                            None,
-                            BtnVariant::Secondary,
-                            true,
-                            move || store.toggle_logs_pause(),
-                        ))
-                        .child(action_btn(
-                            SharedString::from("Clear"),
-                            None,
+                        .child(
+                            when(
+                                move || store.paused_logs_snapshot.get().is_some(),
+                                move || {
+                                    icon_btn(
+                                        icons::ICON_PLAY,
+                                        "Resume",
+                                        BtnVariant::Secondary,
+                                        true,
+                                        move || store.toggle_logs_pause(),
+                                    )
+                                },
+                            )
+                            .otherwise(move || {
+                                icon_btn(
+                                    icons::ICON_PAUSE,
+                                    "Pause",
+                                    BtnVariant::Secondary,
+                                    true,
+                                    move || store.toggle_logs_pause(),
+                                )
+                            }),
+                        )
+                        .child(icon_btn(
+                            icons::ICON_TRASH,
+                            "Clear Logs",
                             BtnVariant::Outline,
                             true,
                             move || store.clear_logs(),
                         ))
-                        .child(action_btn(
-                            SharedString::from("Export JSONL"),
-                            Some(icons::ICON_DOWNLOAD),
+                        .child(icon_btn(
+                            icons::ICON_DOWNLOAD,
+                            "Export JSONL",
                             BtnVariant::Outline,
                             true,
                             move || store.export_logs_jsonl(),
@@ -114,13 +134,18 @@ pub fn requests_page() -> impl IntoElement {
                             view()
                                 .flex_row()
                                 .items_center()
+                                .gap(px(6.0))
                                 .px(px(14.0))
                                 .py(px(8.0))
                                 .bg(move || token_color("surface-subtle"))
                                 .border_b_1()
                                 .border_b_color(move || theme().border)
                                 .child(
-                                    text("TIME / LEVEL / REQ · EVENT STREAM")
+                                    icons::icon(icons::ICON_REQUESTS, 12.5)
+                                        .text_color(move || theme().muted_foreground),
+                                )
+                                .child(
+                                    text("EVENTS")
                                         .text_size(px(10.5))
                                         .font_weight(FontWeight::BOLD)
                                         .letter_spacing(px(0.5))
@@ -167,7 +192,7 @@ pub fn requests_page() -> impl IntoElement {
                                         .p(px(24.0))
                                         .items_center()
                                         .child(
-                                            text("No trace events match the active filter.")
+                                            text("No events")
                                                 .text_size(px(12.5))
                                                 .text_color(move || theme().muted_foreground),
                                         )
@@ -257,14 +282,27 @@ pub fn requests_page() -> impl IntoElement {
 
                     Some(
                         surface_card()
-                            .w(px(310.0))
+                            .w(px(300.0))
                             .p(px(14.0))
                             .gap(px(8.0))
                             .child(
-                                text("Trace Event Inspector")
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(move || theme().foreground),
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        text("Event")
+                                            .text_size(px(13.5))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(move || theme().foreground),
+                                    )
+                                    .child(icon_btn(
+                                        icons::ICON_X,
+                                        "Close",
+                                        BtnVariant::Ghost,
+                                        true,
+                                        move || store.selected_log_seq.set(None),
+                                    )),
                             )
                             .child(
                                 text(SharedString::from(format!(
@@ -277,7 +315,7 @@ pub fn requests_page() -> impl IntoElement {
                             )
                             .when(!rec.event.is_empty(), |v| {
                                 v.child(
-                                    text(SharedString::from(format!("Event: {}", rec.event)))
+                                    text(SharedString::from(rec.event))
                                         .text_size(px(11.5))
                                         .font_family(move || mono_family())
                                         .text_color(move || theme().muted_foreground),
@@ -289,7 +327,7 @@ pub fn requests_page() -> impl IntoElement {
                                         .flex_col()
                                         .gap(px(3.0))
                                         .child(
-                                            text("SPAN HIERARCHY")
+                                            text("SPANS")
                                                 .text_size(px(10.0))
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_color(move || theme().muted_foreground),
@@ -308,7 +346,7 @@ pub fn requests_page() -> impl IntoElement {
                                     .flex_col()
                                     .gap(px(3.0))
                                     .child(
-                                        text("STRUCTURED FIELDS")
+                                        text("FIELDS")
                                             .text_size(px(10.0))
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(move || theme().muted_foreground),

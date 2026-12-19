@@ -17,24 +17,12 @@ impl NavTab {
     pub fn title(self) -> &'static str {
         match self {
             Self::Activity => "Activity",
-            Self::Connections => "Clients & Sessions",
-            Self::Requests => "Requests & Trace",
-            Self::Policy => "Policy Groups",
-            Self::Rules => "Rules & DNS",
+            Self::Connections => "Sessions",
+            Self::Requests => "Logs",
+            Self::Policy => "Policy",
+            Self::Rules => "Rules",
             Self::Profiles => "Profiles",
-            Self::Tools => "Tools & Admin",
-        }
-    }
-
-    pub fn subtitle(self) -> &'static str {
-        match self {
-            Self::Activity => "Real-time throughput, active listeners, and ShadowQUIC runtime telemetry",
-            Self::Connections => "Live TCP sessions and UDP associations tracked after routing & fake-IP restoration",
-            Self::Requests => "Structured live event stream from /api/v1/logs correlated by request & span",
-            Self::Policy => "Outbound policy selectors, HTTP latency probes, and 0-RTT QUIC link quality",
-            Self::Rules => "Lua routing script, GeoIP/GeoSite & custom rule databases, and DNS resolvers",
-            Self::Profiles => "YAML configuration profiles, remote subscription sync, validation, and editor",
-            Self::Tools => "Backend connection mode, remote ShadowQUIC server administration, and settings",
+            Self::Tools => "Tools",
         }
     }
 }
@@ -79,8 +67,8 @@ pub enum BackendMode {
 impl BackendMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Embedded => "Embedded Core",
-            Self::ExternalApi => "External API",
+            Self::Embedded => "Embedded",
+            Self::ExternalApi => "External",
         }
     }
 }

@@ -2,11 +2,11 @@ use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::{
-    models::{EnginePhase, NavTab, OutboundMode, format_rate},
+    models::{AppearanceMode, EnginePhase, NavTab, OutboundMode, format_rate},
     store::use_store,
     ui::{
         BadgeTone, charts::throughput_canvas, icons, mono_family, pill_badge, segmented_pills,
-        surge_switch, token_color,
+        surge_switch, token_color, tooltip_chip,
     },
 };
 
@@ -116,65 +116,45 @@ pub fn surge_sidebar() -> impl IntoElement {
                             view()
                                 .flex_row()
                                 .items_center()
-                                .gap(px(5.0))
+                                .gap(px(4.0))
                                 .child(
-                                    view()
-                                        .size(px(6.0))
-                                        .rounded_full()
-                                        .bg(move || token_color("upload")),
+                                    icons::icon(icons::ICON_ARROW_UP, 12.0)
+                                        .text_color(move || token_color("upload")),
                                 )
                                 .child(
-                                    text("UPLOAD")
-                                        .text_size(px(10.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .letter_spacing(px(0.4))
-                                        .text_color(move || theme().muted_foreground),
+                                    text(move || {
+                                        SharedString::from(format_rate(
+                                            store.snapshot.get().upload_bps,
+                                        ))
+                                    })
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_family(move || mono_family())
+                                    .tabular_nums()
+                                    .text_color(move || theme().foreground),
                                 ),
                         )
-                        .child(
-                            text(move || {
-                                SharedString::from(format_rate(store.snapshot.get().upload_bps))
-                            })
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .font_family(move || mono_family())
-                            .tabular_nums()
-                            .text_color(move || theme().foreground),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
                         .child(
                             view()
                                 .flex_row()
                                 .items_center()
-                                .gap(px(5.0))
+                                .gap(px(4.0))
                                 .child(
-                                    view()
-                                        .size(px(6.0))
-                                        .rounded_full()
-                                        .bg(move || token_color("download")),
+                                    icons::icon(icons::ICON_ARROW_DOWN, 12.0)
+                                        .text_color(move || token_color("download")),
                                 )
                                 .child(
-                                    text("DOWNLOAD")
-                                        .text_size(px(10.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .letter_spacing(px(0.4))
-                                        .text_color(move || theme().muted_foreground),
+                                    text(move || {
+                                        SharedString::from(format_rate(
+                                            store.snapshot.get().download_bps,
+                                        ))
+                                    })
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_family(move || mono_family())
+                                    .tabular_nums()
+                                    .text_color(move || token_color("download")),
                                 ),
-                        )
-                        .child(
-                            text(move || {
-                                SharedString::from(format_rate(store.snapshot.get().download_bps))
-                            })
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .font_family(move || mono_family())
-                            .tabular_nums()
-                            .text_color(move || token_color("download")),
                         ),
                 )
                 .child(throughput_canvas(store.history, 42.0, false)),
@@ -276,7 +256,6 @@ pub fn surge_sidebar() -> impl IntoElement {
                     view()
                         .flex_col()
                         .gap(px(2.5))
-                        .child(nav_group_label("MAIN"))
                         .child(nav_row_plain(NavTab::Activity, icons::ICON_ACTIVITY))
                         .child(nav_row(
                             NavTab::Connections,
@@ -302,11 +281,11 @@ pub fn surge_sidebar() -> impl IntoElement {
                                 }
                             }),
                         ))
-                        .child(nav_group_label("CONFIGURATION"))
+                        .child(nav_divider())
                         .child(nav_row_plain(NavTab::Policy, icons::ICON_POLICY))
                         .child(nav_row_plain(NavTab::Rules, icons::ICON_RULES))
                         .child(nav_row_plain(NavTab::Profiles, icons::ICON_PROFILES))
-                        .child(nav_group_label("SYSTEM"))
+                        .child(nav_divider())
                         .child(nav_row_plain(NavTab::Tools, icons::ICON_TOOLS)),
                 ),
         )
@@ -320,7 +299,7 @@ pub fn surge_sidebar() -> impl IntoElement {
                 .border_t_1()
                 .border_t_color(move || theme().sidebar_border)
                 .child(
-                    text("ShadowQUIC 0.4.16")
+                    text("v0.4.16")
                         .text_size(px(11.0))
                         .font_family(move || mono_family())
                         .text_color(move || theme().muted_foreground),
@@ -329,42 +308,36 @@ pub fn surge_sidebar() -> impl IntoElement {
                     button()
                         .flex_row()
                         .items_center()
-                        .gap(px(5.0))
-                        .px(px(8.0))
-                        .py(px(4.0))
+                        .justify_center()
+                        .p(px(5.5))
                         .rounded_md()
                         .cursor_pointer()
+                        .accessibility_label("Toggle Theme")
+                        .tooltip(tooltip_chip("Toggle Theme"))
                         .bg(move || theme().card)
                         .border_1()
                         .border_color(move || theme().sidebar_border)
                         .hover(|s| s.bg(move || theme().sidebar_accent))
                         .on_press(move || store.cycle_appearance())
-                        .child(
-                            icons::icon(icons::ICON_SUN_MOON, 12.5)
-                                .text_color(move || theme().sidebar_foreground),
-                        )
-                        .child(
-                            text(move || SharedString::from(store.appearance.get().label()))
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(move || theme().sidebar_foreground),
-                        ),
+                        .child(dynamic(move || {
+                            let svg_str = match store.appearance.get() {
+                                AppearanceMode::Light => icons::ICON_SUN,
+                                AppearanceMode::Dark => icons::ICON_SUN_MOON,
+                                AppearanceMode::System => icons::ICON_SUN_MOON,
+                            };
+                            icons::icon(svg_str, 13.5)
+                                .text_color(move || theme().sidebar_foreground)
+                        })),
                 ),
         )
 }
 
-fn nav_group_label(label: &'static str) -> View {
+fn nav_divider() -> View {
     view()
-        .px(px(8.0))
-        .pt(px(8.0))
-        .pb(px(3.0))
-        .child(
-            text(label)
-                .text_size(px(10.0))
-                .font_weight(FontWeight::BOLD)
-                .letter_spacing(px(0.7))
-                .text_color(move || theme().muted_foreground),
-        )
+        .my(px(5.0))
+        .mx(px(6.0))
+        .h(px(1.0))
+        .bg(move || theme().sidebar_border)
 }
 
 fn nav_row_plain(tab: NavTab, svg_icon: &'static str) -> impl IntoElement {

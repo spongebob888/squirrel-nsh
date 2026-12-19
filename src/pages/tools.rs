@@ -6,8 +6,8 @@ use crate::{
     profiles::extract_admin_candidates,
     store::{NoticeTone, use_store},
     ui::{
-        BadgeTone, BtnVariant, action_btn, icons, mono_family, pill_badge, section_heading,
-        segmented_pills, styled_input, surface_card, token_color,
+        BadgeTone, BtnVariant, action_btn, icon_btn, icons, mono_family, pill_badge,
+        section_heading_icon, segmented_pills, styled_input, surface_card, token_color,
     },
 };
 
@@ -35,45 +35,39 @@ pub fn tools_page() -> impl IntoElement {
     view()
         .flex_col()
         .gap(px(16.0))
-        // 1. Backend Connection Mode (`Embedded Core` vs `External REST API`)
-        .child(section_heading("ENGINE BACKEND & EXTERNAL API CONTROLLER", None))
+        // 1. Backend Connection Mode (`Embedded` vs `External`)
+        .child(section_heading_icon(
+            Some(icons::ICON_SERVER),
+            "BACKEND",
+            None,
+        ))
         .child(
             surface_card()
-                .p(px(16.0))
-                .gap(px(12.0))
+                .p(px(14.0))
+                .gap(px(10.0))
                 .child(
                     view()
                         .flex_row()
                         .items_center()
                         .justify_between()
                         .child(
-                            view()
-                                .flex_col()
-                                .gap(px(2.0))
-                                .child(
-                                    text("Connection Architecture")
-                                        .text_size(px(13.5))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(move || theme().foreground),
-                                )
-                                .child(
-                                    text("Run ShadowQUIC in-process or attach to an external daemon / router REST API")
-                                        .text_size(px(11.5))
-                                        .text_color(move || theme().muted_foreground),
-                                ),
+                            text("Mode")
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().foreground),
                         )
                         .child(
-                            view().w(px(280.0)).child(segmented_pills(
+                            view().w(px(220.0)).child(segmented_pills(
                                 vec![
-                                    (BackendMode::Embedded, "Embedded Core"),
-                                    (BackendMode::ExternalApi, "External API"),
+                                    (BackendMode::Embedded, "Embedded"),
+                                    (BackendMode::ExternalApi, "External"),
                                 ],
                                 move || store.backend_mode.get(),
                                 move |next_mode| {
                                     if store.phase.get_untracked().is_running() {
                                         store.notify(
                                             NoticeTone::Warning,
-                                            "Stop the active session before switching backend architecture.",
+                                            "Stop the active session before switching backend.",
                                         );
                                         return;
                                     }
@@ -89,8 +83,12 @@ pub fn tools_page() -> impl IntoElement {
                         view()
                             .flex_row()
                             .items_center()
-                            .gap(px(10.0))
+                            .gap(px(8.0))
                             .pt(px(4.0))
+                            .child(
+                                icons::icon(icons::ICON_LINK, 14.0)
+                                    .text_color(move || theme().muted_foreground),
+                            )
                             .child(
                                 styled_input(
                                     store.external_api_url,
@@ -103,15 +101,15 @@ pub fn tools_page() -> impl IntoElement {
                             .child(
                                 styled_input(
                                     store.external_api_secret,
-                                    "Bearer secret (optional)",
+                                    "Secret",
                                     true,
                                     true,
                                 )
-                                .w(px(220.0)),
+                                .w(px(200.0)),
                             )
-                            .child(action_btn(
-                                SharedString::from("Connect API"),
-                                Some(icons::ICON_PLAY),
+                            .child(icon_btn(
+                                icons::ICON_PLAY,
+                                "Connect API",
                                 BtnVariant::Primary,
                                 false,
                                 move || store.start_engine(),
@@ -120,24 +118,20 @@ pub fn tools_page() -> impl IntoElement {
                 )),
         )
         // 2. Remote ShadowQUIC / SunnyQUIC Server Administration
-        .child(section_heading(
-            "REMOTE SERVER USER ADMINISTRATION (SHADOWQUIC / SUNNYQUIC)",
+        .child(section_heading_icon(
+            Some(icons::ICON_USERS),
+            "ADMIN",
             None,
         ))
         .child(
             surface_card()
-                .p(px(16.0))
-                .gap(px(12.0))
-                .child(
-                    text("Administer remote server accounts over QUIC using an outbound whose username starts with 'admin'. Does not require starting the local proxy.")
-                        .text_size(px(12.0))
-                        .text_color(move || theme().muted_foreground),
-                )
+                .p(px(14.0))
+                .gap(px(10.0))
                 // Outbound candidate pills
                 .child(dynamic(move || {
                     let candidates = extract_admin_candidates(&store.parsed_summary.get());
                     if candidates.is_empty() {
-                        return text("No ShadowQUIC or SunnyQUIC outbounds found in active profile.")
+                        return text("No QUIC outbounds")
                             .text_size(px(12.0))
                             .text_color(move || theme().muted_foreground)
                             .into_element();
@@ -175,24 +169,17 @@ pub fn tools_page() -> impl IntoElement {
                                 })
                                 .on_press(move || admin_outbound.set(tag_click.clone()))
                                 .child(
-                                    text(SharedString::from(format!(
-                                        "{} ({})",
-                                        c.tag, c.protocol
-                                    )))
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(move || theme().foreground),
+                                    text(SharedString::from(c.tag))
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(move || theme().foreground),
                                 )
                                 .child(pill_badge(
-                                    SharedString::from(if c.is_admin {
-                                        "ADMIN"
-                                    } else {
-                                        "NON-ADMIN"
-                                    }),
+                                    SharedString::from(if c.is_admin { "ADMIN" } else { "USER" }),
                                     if c.is_admin {
                                         BadgeTone::Success
                                     } else {
-                                        BadgeTone::Warning
+                                        BadgeTone::Neutral
                                     },
                                 ))
                         }))
@@ -203,35 +190,19 @@ pub fn tools_page() -> impl IntoElement {
                     view()
                         .flex_row()
                         .items_center()
-                        .gap(px(10.0))
-                        .child(
-                            styled_input(
-                                admin_user,
-                                "Target username (leave empty for all-user stats)",
-                                false,
-                                true,
-                            )
-                            .flex_1(),
-                        )
-                        .child(
-                            styled_input(
-                                admin_pass,
-                                "Password (for Add / Update User)",
-                                true,
-                                true,
-                            )
-                            .w(px(240.0)),
-                        ),
+                        .gap(px(8.0))
+                        .child(styled_input(admin_user, "Username", false, true).flex_1())
+                        .child(styled_input(admin_pass, "Password", true, true).w(px(220.0))),
                 )
                 // Admin Operation Buttons
                 .child(
                     view()
                         .flex_row()
                         .flex_wrap()
-                        .gap(px(8.0))
+                        .gap(px(6.0))
                         .child(action_btn(
-                            SharedString::from("List Users"),
-                            None,
+                            SharedString::from("Users"),
+                            Some(icons::ICON_USERS),
                             BtnVariant::Secondary,
                             true,
                             move || {
@@ -244,8 +215,8 @@ pub fn tools_page() -> impl IntoElement {
                             },
                         ))
                         .child(action_btn(
-                            SharedString::from("Query Stats"),
-                            None,
+                            SharedString::from("Stats"),
+                            Some(icons::ICON_ACTIVITY),
                             BtnVariant::Secondary,
                             true,
                             move || {
@@ -258,8 +229,8 @@ pub fn tools_page() -> impl IntoElement {
                             },
                         ))
                         .child(action_btn(
-                            SharedString::from("Add / Update User"),
-                            Some(icons::ICON_PLUS),
+                            SharedString::from("Add"),
+                            Some(icons::ICON_USER_PLUS),
                             BtnVariant::Primary,
                             true,
                             move || {
@@ -274,8 +245,8 @@ pub fn tools_page() -> impl IntoElement {
                             },
                         ))
                         .child(action_btn(
-                            SharedString::from("Kill User Conns"),
-                            None,
+                            SharedString::from("Kick"),
+                            Some(icons::ICON_ZAP_OFF),
                             BtnVariant::Outline,
                             true,
                             move || {
@@ -288,8 +259,8 @@ pub fn tools_page() -> impl IntoElement {
                             },
                         ))
                         .child(action_btn(
-                            SharedString::from("Reset Counters"),
-                            None,
+                            SharedString::from("Reset"),
+                            Some(icons::ICON_REFRESH),
                             BtnVariant::Outline,
                             true,
                             move || {
@@ -302,8 +273,8 @@ pub fn tools_page() -> impl IntoElement {
                             },
                         ))
                         .child(action_btn(
-                            SharedString::from("Remove User"),
-                            None,
+                            SharedString::from("Remove"),
+                            Some(icons::ICON_USER_MINUS),
                             BtnVariant::Destructive,
                             true,
                             move || {
@@ -378,26 +349,40 @@ pub fn tools_page() -> impl IntoElement {
                 })),
         )
         // 3. Preferences & Storage Maintenance
-        .child(section_heading("PREFERENCES & STORAGE MAINTENANCE", None))
+        .child(section_heading_icon(
+            Some(icons::ICON_TOOLS),
+            "SETTINGS",
+            None,
+        ))
         .child(
             surface_card()
-                .p(px(16.0))
-                .gap(px(12.0))
+                .p(px(14.0))
+                .gap(px(10.0))
                 .child(
                     view()
                         .flex_row()
                         .items_center()
                         .justify_between()
                         .child(
-                            text("Appearance Theme")
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || theme().foreground),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.0))
+                                .child(
+                                    icons::icon(icons::ICON_SUN_MOON, 14.0)
+                                        .text_color(move || theme().muted_foreground),
+                                )
+                                .child(
+                                    text("Theme")
+                                        .text_size(px(12.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(move || theme().foreground),
+                                ),
                         )
                         .child(
-                            view().w(px(240.0)).child(segmented_pills(
+                            view().w(px(220.0)).child(segmented_pills(
                                 vec![
-                                    (AppearanceMode::System, "System"),
+                                    (AppearanceMode::System, "Auto"),
                                     (AppearanceMode::Light, "Light"),
                                     (AppearanceMode::Dark, "Dark"),
                                 ],
@@ -412,14 +397,24 @@ pub fn tools_page() -> impl IntoElement {
                         .items_center()
                         .justify_between()
                         .child(
-                            text("Telemetry Poll Interval")
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || theme().foreground),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.0))
+                                .child(
+                                    icons::icon(icons::ICON_CLOCK, 14.0)
+                                        .text_color(move || theme().muted_foreground),
+                                )
+                                .child(
+                                    text("Poll")
+                                        .text_size(px(12.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(move || theme().foreground),
+                                ),
                         )
                         .child(
-                            view().w(px(240.0)).child(segmented_pills(
-                                vec![(1000_u64, "1.0 s"), (2000_u64, "2.0 s"), (5000_u64, "5.0 s")],
+                            view().w(px(220.0)).child(segmented_pills(
+                                vec![(1000_u64, "1s"), (2000_u64, "2s"), (5000_u64, "5s")],
                                 move || store.poll_interval_ms.get(),
                                 move |ms| store.poll_interval_ms.set(ms),
                             )),
@@ -435,29 +430,38 @@ pub fn tools_page() -> impl IntoElement {
                         .border_t_color(move || theme().border)
                         .child(
                             view()
-                                .flex_col()
-                                .gap(px(2.0))
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.0))
                                 .child(
-                                    text("Clear Private Router Databases")
-                                        .text_size(px(12.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(move || theme().foreground),
+                                    icons::icon(icons::ICON_DATABASE, 14.0)
+                                        .text_color(move || theme().muted_foreground),
                                 )
                                 .child(
-                                    text(move || {
-                                        SharedString::from(format!(
-                                            "Data directory: {}",
-                                            store.storage_root.get().display()
-                                        ))
-                                    })
-                                    .text_size(px(11.0))
-                                    .font_family(move || mono_family())
-                                    .text_color(move || theme().muted_foreground),
+                                    view()
+                                        .flex_col()
+                                        .gap(px(1.5))
+                                        .child(
+                                            text("Cache")
+                                                .text_size(px(12.5))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(move || theme().foreground),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                SharedString::from(
+                                                    store.storage_root.get().display().to_string(),
+                                                )
+                                            })
+                                            .text_size(px(10.5))
+                                            .font_family(move || mono_family())
+                                            .text_color(move || theme().muted_foreground),
+                                        ),
                                 ),
                         )
-                        .child(action_btn(
-                            SharedString::from("Clear Databases"),
-                            None,
+                        .child(icon_btn(
+                            icons::ICON_TRASH,
+                            "Clear Databases",
                             BtnVariant::Destructive,
                             true,
                             move || store.clear_router_databases(),

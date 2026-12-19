@@ -5,8 +5,8 @@ use crate::{
     models::{OutboundMode, OutboundSummary},
     store::use_store,
     ui::{
-        BadgeTone, BtnVariant, action_btn, icons, latency_pill, mono_family, pill_badge,
-        section_heading, segmented_pills, styled_input, surface_card, token_color,
+        BadgeTone, BtnVariant, icon_btn, icons, latency_pill, mono_family, pill_badge,
+        section_heading_icon, segmented_pills, styled_input, surface_card, token_color,
     },
 };
 
@@ -24,23 +24,21 @@ pub fn policy_page() -> impl IntoElement {
         // 1. Top Outbound Mode + HTTP Probe Toolbar
         .child(
             surface_card()
-                .p(px(14.0))
+                .p(px(12.0))
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .gap(px(14.0))
+                .gap(px(12.0))
                 .child(
-                    view()
-                        .w(px(300.0))
-                        .child(segmented_pills(
-                            vec![
-                                (OutboundMode::Direct, "Direct Outbound"),
-                                (OutboundMode::GlobalProxy, "Global Proxy"),
-                                (OutboundMode::RuleBased, "Rule-Based"),
-                            ],
-                            move || store.outbound_mode.get(),
-                            move |m| store.set_outbound_mode(m),
-                        )),
+                    view().w(px(230.0)).child(segmented_pills(
+                        vec![
+                            (OutboundMode::Direct, "Direct"),
+                            (OutboundMode::GlobalProxy, "Proxy"),
+                            (OutboundMode::RuleBased, "Rule"),
+                        ],
+                        move || store.outbound_mode.get(),
+                        move |m| store.set_outbound_mode(m),
+                    )),
                 )
                 .child(
                     view()
@@ -48,11 +46,9 @@ pub fn policy_page() -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .justify_end()
-                        .gap(px(8.0))
+                        .gap(px(6.0))
                         .child(
-                            text("Probe URL:")
-                                .text_size(px(11.5))
-                                .font_weight(FontWeight::MEDIUM)
+                            icons::icon(icons::ICON_LINK, 14.0)
                                 .text_color(move || theme().muted_foreground),
                         )
                         .child(
@@ -64,9 +60,9 @@ pub fn policy_page() -> impl IntoElement {
                             )
                             .w(px(280.0)),
                         )
-                        .child(action_btn(
-                            SharedString::from("Test All"),
-                            Some(icons::ICON_BOLT),
+                        .child(icon_btn(
+                            icons::ICON_BOLT,
+                            "Test All",
                             BtnVariant::Primary,
                             false,
                             move || {
@@ -89,9 +85,9 @@ pub fn policy_page() -> impl IntoElement {
             if selectors.is_empty() {
                 return vec![
                     surface_card()
-                        .p(px(16.0))
+                        .p(px(14.0))
                         .child(
-                            text("No 'type: selector' policy groups in this profile. Add a selector outbound in Profiles to switch routes dynamically.")
+                            text("No selector groups")
                                 .text_size(px(12.5))
                                 .text_color(move || theme().muted_foreground),
                         )
@@ -116,8 +112,8 @@ pub fn policy_page() -> impl IntoElement {
                     let members_for_probe = group.members.clone();
 
                     surface_card()
-                        .p(px(16.0))
-                        .gap(px(12.0))
+                        .p(px(14.0))
+                        .gap(px(10.0))
                         .child(
                             view()
                                 .flex_row()
@@ -127,29 +123,29 @@ pub fn policy_page() -> impl IntoElement {
                                     view()
                                         .flex_row()
                                         .items_center()
-                                        .gap(px(10.0))
+                                        .gap(px(8.0))
+                                        .child(
+                                            icons::icon(icons::ICON_POLICY, 14.0)
+                                                .text_color(move || theme().primary),
+                                        )
                                         .child(
                                             text(SharedString::from(group_tag.clone()))
-                                                .text_size(px(15.0))
+                                                .text_size(px(14.5))
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_color(move || theme().foreground),
                                         )
                                         .child(pill_badge(
-                                            SharedString::from("SELECT GROUP"),
+                                            SharedString::from(format!("→ {active_member}")),
                                             BadgeTone::Primary,
                                         ))
-                                        .child(
-                                            text(SharedString::from(format!(
-                                                "Current: {active_member} · {} member(s)",
-                                                group.members.len()
-                                            )))
-                                            .text_size(px(12.0))
-                                            .text_color(move || theme().muted_foreground),
-                                        ),
+                                        .child(pill_badge(
+                                            SharedString::from(group.members.len().to_string()),
+                                            BadgeTone::Neutral,
+                                        )),
                                 )
-                                .child(action_btn(
-                                    SharedString::from("Test Group"),
-                                    Some(icons::ICON_BOLT),
+                                .child(icon_btn(
+                                    icons::ICON_BOLT,
+                                    "Test Group",
                                     BtnVariant::Secondary,
                                     true,
                                     move || {
@@ -284,8 +280,9 @@ pub fn policy_page() -> impl IntoElement {
                 .collect::<Vec<_>>()
         }))
         // 3. All Outbound Proxies & Transport Diagnostics
-        .child(section_heading(
-            "OUTBOUND ENDPOINTS & 0-RTT QUIC TELEMETRY",
+        .child(section_heading_icon(
+            Some(icons::ICON_SERVER),
+            "OUTBOUNDS",
             None,
         ))
         .child(dynamic(move || {
@@ -327,32 +324,30 @@ pub fn policy_page() -> impl IntoElement {
                         });
                     }
                     if ob.sni.is_some() {
-                        feature_tags.push("JLS SNI");
+                        feature_tags.push("SNI");
                     }
 
                     let quic_line = if let Some(sq) = quic_stats
                         && let Some(up) = &sq.uplink
                     {
-                        format!(
-                            "QUIC RTT {} ms · MTU {} B · Sent {} / Lost {} ({:.1}%)",
+                        Some(format!(
+                            "RTT {} ms · MTU {} · {:.1}% loss",
                             up.rtt,
                             up.current_mtu,
-                            up.sent_packets,
-                            up.lost_packets,
                             up.loss_percent()
-                        )
-                    } else if let Some(err) = probe.and_then(|p| p.error.as_deref()) {
-                        format!("Last probe error: {err}")
+                        ))
                     } else {
-                        "QUIC link telemetry populates once traffic flows".to_owned()
+                        probe
+                            .and_then(|p| p.error.as_deref())
+                            .map(|err| err.to_owned())
                     };
 
                     let probe_tag = ob.tag.clone();
 
                     surface_card()
-                        .w(px(410.0))
-                        .p(px(14.0))
-                        .gap(px(8.0))
+                        .w(px(390.0))
+                        .p(px(13.0))
+                        .gap(px(6.0))
                         .child(
                             view()
                                 .flex_row()
@@ -362,10 +357,10 @@ pub fn policy_page() -> impl IntoElement {
                                     view()
                                         .flex_row()
                                         .items_center()
-                                        .gap(px(8.0))
+                                        .gap(px(7.0))
                                         .child(
                                             text(SharedString::from(ob.tag.clone()))
-                                                .text_size(px(14.0))
+                                                .text_size(px(13.5))
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_color(move || theme().foreground),
                                         )
@@ -383,9 +378,9 @@ pub fn policy_page() -> impl IntoElement {
                                         .items_center()
                                         .gap(px(6.0))
                                         .child(latency_pill(probe, is_probing))
-                                        .child(action_btn(
-                                            SharedString::from("Probe"),
-                                            None,
+                                        .child(icon_btn(
+                                            icons::ICON_BOLT,
+                                            "Probe",
                                             BtnVariant::Outline,
                                             true,
                                             move || store.probe_single(probe_tag.clone()),
@@ -394,20 +389,23 @@ pub fn policy_page() -> impl IntoElement {
                         )
                         .child(
                             text(SharedString::from(match &ob.sni {
-                                Some(sni) => format!("Endpoint: {}   SNI: {}", ob.endpoint, sni),
-                                None => format!("Endpoint: {}", ob.endpoint),
+                                Some(sni) => format!("{} · {}", ob.endpoint, sni),
+                                None => ob.endpoint.clone(),
                             }))
                             .text_size(px(11.5))
                             .font_family(move || mono_family())
                             .truncate()
-                            .text_color(move || theme().foreground),
+                            .text_color(move || theme().muted_foreground),
                         )
-                        .child(
-                            text(SharedString::from(quic_line))
-                                .text_size(px(11.0))
-                                .truncate()
-                                .text_color(move || theme().muted_foreground),
-                        )
+                        .when_some(quic_line, |c, line| {
+                            c.child(
+                                text(SharedString::from(line))
+                                    .text_size(px(11.0))
+                                    .font_family(move || mono_family())
+                                    .truncate()
+                                    .text_color(move || theme().muted_foreground),
+                            )
+                        })
                 }))
         }))
 }
