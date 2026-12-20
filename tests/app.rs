@@ -42,8 +42,8 @@ fn surge_ui_navigation_policy_and_profiles_work_headless() {
     app.wait_for("INBOUNDS").unwrap();
     app.wait_for("SOCKS / Mixed + Rules").unwrap();
 
-    // 2. Navigate to Policy & switch active selector member
-    app.press("Policy").unwrap();
+    // 2. Navigate to Proxy & switch active selector member
+    app.press("id:nav-proxy").unwrap();
     app.wait_for("→ proxy").unwrap();
     app.wait_for("OUTBOUNDS").unwrap();
     app.press("direct").unwrap();
@@ -553,8 +553,8 @@ log-level: "info"
     app.wait_for("Uptime 1m 30s · Sampled 150 ms ago").unwrap();
     app.wait_for("31 ms").unwrap();
 
-    // Navigate to Policy page and hover sunnyquic outbound card
-    app.press("Policy").unwrap();
+    // Navigate to Proxy page and hover sunnyquic outbound card
+    app.press("id:nav-proxy").unwrap();
     app.wait_for("us-sunny").unwrap();
     app.hover("id:policy-outbound-us-sunny").unwrap();
     app.wait_for("CONNECTED").unwrap();

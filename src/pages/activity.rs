@@ -526,7 +526,7 @@ pub fn activity_page() -> impl IntoElement {
                             Some(
                                 icon_btn(
                                     icons::ICON_ARROW_RIGHT,
-                                    "Open Policy",
+                                    "Open Proxy",
                                     BtnVariant::Ghost,
                                     true,
                                     move || store.active_tab.set(NavTab::Policy),

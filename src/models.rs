@@ -21,7 +21,7 @@ impl NavTab {
             Self::Activity => "Activity",
             Self::Connections => "Sessions",
             Self::Requests => "Logs",
-            Self::Policy => "Policy",
+            Self::Policy => "Proxy",
             Self::Rules => "Rules",
             Self::Profiles => "Profiles",
             Self::Tools => "Tools",
@@ -29,28 +29,26 @@ impl NavTab {
     }
 }
 
-/// Surge-style 3-way outbound mode selector.
+/// 2-way outbound mode selector (`Direct` / `Proxy`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum OutboundMode {
     #[default]
-    RuleBased,
-    GlobalProxy,
+    #[serde(alias = "GlobalProxy", alias = "RuleBased")]
+    Proxy,
     Direct,
 }
 
 impl OutboundMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::RuleBased => "Rule-Based",
-            Self::GlobalProxy => "Global Proxy",
+            Self::Proxy => "Proxy",
             Self::Direct => "Direct",
         }
     }
 
     pub fn short_label(self) -> &'static str {
         match self {
-            Self::RuleBased => "Rule",
-            Self::GlobalProxy => "Proxy",
+            Self::Proxy => "Proxy",
             Self::Direct => "Direct",
         }
     }

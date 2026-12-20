@@ -10,7 +10,7 @@ use crate::{
     },
 };
 
-/// Surge-style left sidebar: profile badge, live throughput sparkline, 3-way outbound mode,
+/// Surge-style left sidebar: profile badge, live throughput sparkline, 2-way outbound mode,
 /// quick switches, grouped navigation items with live counts, and theme/version footer.
 pub fn surge_sidebar() -> impl IntoElement {
     let store = use_store();
@@ -159,12 +159,11 @@ pub fn surge_sidebar() -> impl IntoElement {
                 )
                 .child(throughput_canvas(store.history, 42.0, false)),
         )
-        // 3. Surge 3-Way Outbound Mode Segmented Bar
+        // 3. Surge 2-Way Outbound Mode Segmented Bar
         .child(segmented_pills(
             vec![
                 (OutboundMode::Direct, "Direct"),
-                (OutboundMode::GlobalProxy, "Proxy"),
-                (OutboundMode::RuleBased, "Rule"),
+                (OutboundMode::Proxy, "Proxy"),
             ],
             move || store.outbound_mode.get(),
             move |mode| store.set_outbound_mode(mode),
@@ -365,7 +364,10 @@ fn nav_row(
     let store = use_store();
     let is_active = move || store.active_tab.get() == tab;
 
+    let nav_id = format!("nav-{}", tab.title().to_lowercase());
+
     button()
+        .test_id(&nav_id)
         .w_full()
         .flex_row()
         .items_center()

@@ -5,9 +5,9 @@ A Surge-inspired native desktop client for **ShadowQUIC**, built in pure Rust wi
 ## Highlights
 
 - **Surge-Style Desktop Layout**:
-  - **Left Sidebar**: Active profile card, real-time Upload/Download throughput readout & dual-series canvas sparkline, 3-way Outbound Mode selector (`Direct` / `Proxy` / `Rule`), master engine capsule switch, active listener ports, and categorized navigation (`MAIN`, `CONFIGURATION`, `SYSTEM`) with live session & log badges.
+  - **Left Sidebar**: Active profile card, real-time Upload/Download throughput readout & dual-series canvas sparkline, 2-way Outbound Mode selector (`Direct` / `Proxy`), master engine capsule switch, active listener ports, and categorized navigation (`MAIN`, `CONFIGURATION`, `SYSTEM`) with live session & log badges.
   - **Activity Dashboard**: Engine control hero banner, 4 KPI metric cards (Download, Upload, Active TCP/UDP Sessions, Tokio Runtime & Memory), responsive 60-sample dual-area throughput canvas chart, Inbound Listener traffic breakdown, and Outbound QUIC link quality summary.
-  - **Policy Groups**: Interactive card grids for `type: selector` policy groups with instant live route switching (`PUT /api/v1/outbounds/{tag}/selection`), color-coded HTTP latency badges (`POST /api/v1/outbounds/{tag}/probe`), and 0-RTT QUIC / JLS SNI / BBR transport telemetry (`RTT`, `MTU`, `Packet Loss %`).
+  - **Proxy**: Interactive card grids for `type: selector` policy groups with instant live route switching (`PUT /api/v1/outbounds/{tag}/selection`), color-coded HTTP latency badges (`POST /api/v1/outbounds/{tag}/probe`), and 0-RTT QUIC / JLS SNI / BBR transport telemetry (`RTT`, `MTU`, `Packet Loss %`).
   - **Clients & Sessions**: Searchable TCP/UDP active connections table (`/api/v1/connections`) with TLS/HTTP/QUIC sniffer host tags and a full Session Inspector panel.
   - **Requests & Trace**: Live WebSocket log viewer (`/api/v1/logs`) correlated by `#req_id`, with level & keyword filtering, Pause/Resume snapshot mode, Span & Structured Fields Inspector, and JSONL export.
   - **Rules & DNS**: Syntax-highlighted Lua routing script viewer, interactive live rule editor for `type: custom` router databases (`/api/v1/databases/{tag}/rules`), GeoIP/GeoSite inventory, and DNS server cards.

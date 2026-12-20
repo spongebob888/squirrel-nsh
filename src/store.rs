@@ -161,7 +161,7 @@ impl AppStore {
 
         let store = Self {
             active_tab: signal(NavTab::Activity),
-            outbound_mode: signal(OutboundMode::RuleBased),
+            outbound_mode: signal(OutboundMode::Proxy),
             backend_mode: signal(initial_backend),
             appearance: signal(initial_appearance),
             phase: signal(EnginePhase::Stopped),
@@ -1203,7 +1203,7 @@ impl AppStore {
         });
     }
 
-    /// Switches Surge's 3-way Outbound Mode (`Rule-Based`, `Global Proxy`, `Direct`).
+    /// Switches the 2-way Outbound Mode (`Direct` / `Proxy`).
     pub fn set_outbound_mode(&self, mode: OutboundMode) {
         self.outbound_mode.set(mode);
         let summary = self.parsed_summary.get_untracked();
@@ -1238,7 +1238,7 @@ impl AppStore {
                 })
                 .or_else(|| sel.members.iter().find(|m| m.eq_ignore_ascii_case("direct")))
                 .cloned(),
-            OutboundMode::GlobalProxy | OutboundMode::RuleBased => sel
+            OutboundMode::Proxy => sel
                 .members
                 .iter()
                 .find(|m| {

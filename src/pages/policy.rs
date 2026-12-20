@@ -11,8 +11,8 @@ use crate::{
     },
 };
 
-/// Surge Policy Groups & Outbound Nodes screen:
-/// - Outbound Mode selector (`Direct / Global Proxy / Rule-Based`)
+/// Surge Proxy Groups & Outbound Nodes screen:
+/// - Outbound Mode selector (`Direct / Proxy`)
 /// - HTTP probe URL bar & bulk `Test All Latencies`
 /// - Interactive card grids for every `selector` Policy Group
 /// - Detailed 0-RTT QUIC / SunnyQUIC / SOCKS / Direct node telemetry cards
@@ -31,11 +31,10 @@ pub fn policy_page() -> impl IntoElement {
                 .justify_between()
                 .gap(px(12.0))
                 .child(
-                    view().w(px(230.0)).child(segmented_pills(
+                    view().w(px(170.0)).child(segmented_pills(
                         vec![
                             (OutboundMode::Direct, "Direct"),
-                            (OutboundMode::GlobalProxy, "Proxy"),
-                            (OutboundMode::RuleBased, "Rule"),
+                            (OutboundMode::Proxy, "Proxy"),
                         ],
                         move || store.outbound_mode.get(),
                         move |m| store.set_outbound_mode(m),
