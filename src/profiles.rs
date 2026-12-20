@@ -89,75 +89,110 @@ log-level: "info"
 "#;
 
 pub const TEMPLATE_TUN_CN: &str = r#"inbounds:
-  - type: socks
-    tag: socks-in
-    bind-addr: "127.0.0.1:1089"
-  - type: tun
-    tag: tun-in
-    name: sq-tun0
-    ipv4: 172.19.0.1/30
-    ipv6: fdfe:dcba:9876::1/126
-    mtu: 1500
-    max-sessions: 1024
-    tcp-idle-timeout: 300
-    udp-idle-timeout: 300
-
+- type: socks
+  tag: socks-in
+  bind-addr: "[::]:1089"
+- type: tun
+  tag: tun-in
 dns:
-  - type: dns-tls
-    tag: tls-dns
-    bind-addr: "127.0.0.1:5553"
-    upstream: "223.5.5.5:853"
-    server-name: "dns.alidns.com"
-  - type: dns-fakeip
-    tag: fake-dns
-    bind-addr: "127.0.0.1:0"
-    ipv4-range: 198.18.0.0/15
-    ipv6-range: 2001:0002::/48
-
+- type: dns-tls
+  tag: tls-dns
+  bind-addr: "[::]:5553"
+  upstream: "223.5.5.5:853"
+  server-name: "dns.alidns.com"
+- type: dns-udp
+  tag: lan-dns
+  bind-addr: "[::]:0"
+  upstream: "192.168.1.1:53"
+- type: dns-udp
+  tag: hijack-dns
+  bypass-cache: true
+  bind-addr: "[::]:0"
+  upstream: "192.168.1.1:53"
+- type: dns-fakeip
+  tag: fake-dns
+  bind-addr: "[::]:0"
 outbounds:
-  - tag: select
-    type: selector
-    outbounds:
-      - proxy
-      - direct
-    selected: proxy
-  - tag: proxy
-    type: shadowquic
-    addr: "YOUR_SERVER_HOST:443"
-    username: "YOUR_USERNAME"
-    password: "YOUR_PASSWORD"
-    server-name: "cdn.shopify.com"
-    alpn:
-      - h3
-    initial-mtu: 1300
-    min-mtu: 1280
-    mtu-discovery: true
-    congestion-control: bbr
-    zero-rtt: true
-    gso: true
-    over-stream: false
-    addr-resolver: tls-dns
-  - tag: direct
-    type: direct
-    dns: tls-dns
-
+- tag: select
+  type: selector
+  outbounds: ["proxy", "direct"]
+- tag: proxy
+  type: shadowquic
+  addr: "example.com:443"
+  username: "87654321"
+  password: "12345678"
+  server-name: "cdn.shopify.com" # must be the same as jls_upstream in server
+  alpn: ["h3"]
+  congestion-control: bbr
+  #bind-interface: eth1
+  zero-rtt: true
+  gso: true # Enable Quinn Generic Segmentation Offload (GSO)
+  over-stream: false  # true for udp over stream, false for udp over datagram
+  addr-resolver: tls-dns # resovle shadowquic server domain
+- tag: direct
+  type: direct
+  dns: tls-dns
 restful-api:
-  tag: restful-api
-  bind-addr: "127.0.0.1:9090"
-
+  bind-addr: 127.0.0.1:9090
 router:
+  database:
+    # GeoLite2 Country (MMDB) for CN IP ranges. Downloaded on first start.
+    - tag: geoip-db
+      type: country
+      path: data/geolite2-country.mmdb
+    # v2fly domain-list-community for CN domains. Downloaded on first start.
+    - tag: geosite-db
+      type: geosite
+      list-include: ["cn", "geolocation-cn"]
+      path: data/geosite.redb
+
   src: |
     return function(ctx)
-      if ctx.inbound_tag == "tls-dns" then
+      -- The database download inbounds are ordinary TCP connections. Route them
+      -- directly so the databases can bootstrap themselves.
+      if ctx.inbound_tag == "geoip-db" or ctx.inbound_tag == "geosite-db" then
+        return "select"
+      end
+
+      if ctx.inbound_tag == "tls-dns" or ctx.inbound_tag == "lan-dns" then
         return "direct"
       end
+
       if ctx.inbound_tag == "tun-in" and ctx.dst_port == 53 then
+        return "hijack-dns"
+      end
+
+      if ctx.inbound_tag == "hijack-dns" then
+        if #ctx.dns_query > 0 and ctx.dns_query[1].name:sub(-4) == ".lan" then
+          return "lan-dns"
+        end
+        if #ctx.dns_query > 0 and find_domain("geosite-db", "cn", ctx.dns_query[1].name) then
+          return "tls-dns"
+        end
         return "fake-dns"
       end
+
+      -- CN domain names.
+      if ctx.dst_domain then
+        local ok, cn = pcall(find_domain, "geosite-db", "cn", ctx.dst_domain)
+        if ok and cn then return "direct" end
+      end
+
+      -- CN IP ranges from the country database (the primary path for tproxy).
+      if ctx.dst_ip_v4 then
+        local ok, cn = pcall(find_ip_v4, "geoip-db", "CN", ctx.dst_ip_v4)
+        if ok and cn then return "direct" end
+      end
+      if ctx.dst_ip_v6 then
+        local ok, cn = pcall(find_ip_v6, "geoip-db", "CN", ctx.dst_ip_v6)
+        if ok and cn then return "direct" end
+      end
+
+      -- Everything else (non-CN public traffic) goes through shadowquic.
       return "select"
     end
 
-log-level: "info"
+log-level: "trace"
 "#;
 
 pub const TEMPLATE_DIRECT_TEST: &str = r#"inbounds:
@@ -538,7 +573,11 @@ pub fn summarize_yaml(text: &str, private_root: &Path) -> ParsedProfileSummary {
         let bind_or_detail = if let Some(bind) = item.get("bind-addr").and_then(Value::as_str) {
             bind.to_owned()
         } else if kind == "tun" {
-            let name = item.get("name").and_then(Value::as_str).unwrap_or("tun0");
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(crate::tun_route::DEFAULT_TUN_DEVICE_NAME);
             let ipv4 = item
                 .get("ipv4")
                 .and_then(Value::as_str)
@@ -650,7 +689,11 @@ pub fn summarize_yaml(text: &str, private_root: &Path) -> ParsedProfileSummary {
                 } else {
                     up.to_owned()
                 }
-            } else if let Some(v4) = d.get("ipv4-range").and_then(Value::as_str) {
+            } else if kind == "dns-fakeip" {
+                let v4 = d
+                    .get("ipv4-range")
+                    .and_then(Value::as_str)
+                    .unwrap_or("198.18.0.0/15");
                 format!("Fake-IP {v4}")
             } else {
                 "System resolver".to_owned()
