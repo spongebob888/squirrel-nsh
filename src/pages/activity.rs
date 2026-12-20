@@ -2,11 +2,15 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::{
-    models::{BackendMode, EnginePhase, NavTab, format_bytes, format_rate},
+    models::{
+        BackendMode, EnginePhase, NavTab, format_bytes, format_rate, format_rtt_ms,
+        is_quic_outbound_kind,
+    },
     store::use_store,
     ui::{
         BadgeTone, BtnVariant, action_btn, charts::throughput_canvas, icon_btn, icons,
-        latency_pill, mono_family, pill_badge, section_heading_icon, surface_card, token_color,
+        latency_pill, mono_family, pill_badge, quic_outbound_stats_tooltip, section_heading_icon,
+        surface_card, token_color,
     },
 };
 
@@ -187,7 +191,21 @@ pub fn activity_page() -> impl IntoElement {
                                     .text_color(move || token_color("danger")),
                             ),
                     ),
-                    _ => None,
+                    _ => store
+                        .active_tun_routing
+                        .get()
+                        .and_then(|t| t.warning)
+                        .map(|warn| {
+                            view()
+                                .p(px(10.0))
+                                .rounded_lg()
+                                .bg(move || token_color("warning-soft"))
+                                .child(
+                                    text(SharedString::from(warn))
+                                        .text_size(px(12.0))
+                                        .text_color(move || token_color("warning")),
+                                )
+                        }),
                 })),
         )
         // 2. Four Surge Metric Cards
@@ -334,6 +352,8 @@ pub fn activity_page() -> impl IntoElement {
                                 .child(dynamic(move || {
                                     let sum = store.parsed_summary.get();
                                     let snap = store.snapshot.get();
+                                    let active_tun = store.active_tun_routing.get();
+                                    let auto_route = store.tun_auto_route.get();
                                     if sum.inbounds.is_empty() {
                                         return vec![
                                             text("None")
@@ -342,6 +362,7 @@ pub fn activity_page() -> impl IntoElement {
                                                 .into_element(),
                                         ];
                                     }
+                                    let tun_summary = sum.tun_routing.clone();
                                     sum.inbounds
                                         .into_iter()
                                         .map(|ib| {
@@ -357,6 +378,43 @@ pub fn activity_page() -> impl IntoElement {
                                             let down = live
                                                 .tcp_download_bytes
                                                 .saturating_add(live.udp_download_bytes);
+
+                                            let (route_badge, detail_line) = if ib.kind == "tun" {
+                                                if let Some(rt) = active_tun
+                                                    .as_ref()
+                                                    .filter(|r| r.active && r.inbound_tag == ib.tag)
+                                                {
+                                                    (
+                                                        Some(("ROUTED", BadgeTone::Success)),
+                                                        rt.summary_line(),
+                                                    )
+                                                } else if let Some(cfg) = tun_summary
+                                                    .as_ref()
+                                                    .filter(|c| c.inbound_tag == ib.tag)
+                                                {
+                                                    if auto_route && cfg.enabled {
+                                                        (
+                                                            Some(("AUTO-ROUTE", BadgeTone::Neutral)),
+                                                            format!(
+                                                                "{} · table {} · mark {:#x}",
+                                                                ib.bind_or_detail,
+                                                                cfg.table,
+                                                                cfg.fw_mark
+                                                            ),
+                                                        )
+                                                    } else {
+                                                        (
+                                                            Some(("MANUAL", BadgeTone::Neutral)),
+                                                            ib.bind_or_detail,
+                                                        )
+                                                    }
+                                                } else {
+                                                    (None, ib.bind_or_detail)
+                                                }
+                                            } else {
+                                                (None, ib.bind_or_detail)
+                                            };
+
                                             view()
                                                 .flex_row()
                                                 .items_center()
@@ -390,17 +448,26 @@ pub fn activity_page() -> impl IntoElement {
                                                                         ib.kind.to_uppercase(),
                                                                     ),
                                                                     BadgeTone::Primary,
-                                                                )),
+                                                                ))
+                                                                .when_some(
+                                                                    route_badge,
+                                                                    |row, (label, tone)| {
+                                                                        row.child(pill_badge(
+                                                                            SharedString::from(
+                                                                                label,
+                                                                            ),
+                                                                            tone,
+                                                                        ))
+                                                                    },
+                                                                ),
                                                         )
                                                         .child(
-                                                            text(SharedString::from(
-                                                                ib.bind_or_detail,
-                                                            ))
-                                                            .text_size(px(11.5))
-                                                            .font_family(move || mono_family())
-                                                            .text_color(move || {
-                                                                theme().muted_foreground
-                                                            }),
+                                                            text(SharedString::from(detail_line))
+                                                                .text_size(px(11.5))
+                                                                .font_family(move || mono_family())
+                                                                .text_color(move || {
+                                                                    theme().muted_foreground
+                                                                }),
                                                         ),
                                                 )
                                                 .child(
@@ -464,53 +531,30 @@ pub fn activity_page() -> impl IntoElement {
                                 .gap(px(8.0))
                                 .child(dynamic(move || {
                                     let sum = store.parsed_summary.get();
-                                    let snap = store.snapshot.get();
-                                    let probes = store.local_probe_cache.get();
-                                    let probing = store.probing_tags.get();
-                                    let selectors = store.local_selector_cache.get();
 
                                     sum.outbounds
                                         .into_iter()
                                         .map(|ob| {
-                                            let rt =
-                                                snap.outbounds.iter().find(|r| r.tag == ob.tag);
-                                            let probe = probes.get(&ob.tag).or_else(|| {
-                                                rt.and_then(|r| r.quality.as_ref())
-                                                    .and_then(|q| q.probe.as_ref())
-                                            });
-                                            let is_probing = probing.iter().any(|t| t == &ob.tag);
+                                            let is_quic = is_quic_outbound_kind(&ob.kind);
+                                            let ob_for_tip = ob.clone();
+                                            let tag_for_detail = ob.tag.clone();
+                                            let kind_for_detail = ob.kind.clone();
+                                            let endpoint_for_detail = ob.endpoint.clone();
+                                            let sni_for_detail = ob.sni.clone();
+                                            let selected_for_detail = ob.selected.clone();
+                                            let tag_for_probe = ob.tag.clone();
+                                            let row_test_id =
+                                                format!("activity-outbound-{}", ob.tag);
 
-                                            let detail = if ob.kind == "selector" {
-                                                let cur = selectors
-                                                    .get(&ob.tag)
-                                                    .cloned()
-                                                    .or(ob.selected.clone())
-                                                    .unwrap_or_else(|| "—".to_owned());
-                                                format!("→ {cur}")
-                                            } else if let Some(quic) = rt
-                                                .and_then(|r| r.quality.as_ref())
-                                                .and_then(|q| q.sq_conn_stats.as_ref())
-                                                .and_then(|sq| sq.uplink.as_ref())
-                                            {
-                                                format!(
-                                                    "{} · {}ms · {:.1}%",
-                                                    ob.endpoint,
-                                                    quic.rtt,
-                                                    quic.loss_percent()
-                                                )
-                                            } else if let Some(sni) = &ob.sni {
-                                                format!("{} · {}", ob.endpoint, sni)
-                                            } else {
-                                                ob.endpoint.clone()
-                                            };
-
-                                            view()
+                                            let row = view()
+                                                .test_id(&row_test_id)
                                                 .flex_row()
                                                 .items_center()
                                                 .justify_between()
                                                 .p(px(9.0))
                                                 .rounded_lg()
                                                 .bg(move || token_color("surface-subtle"))
+                                                .hover(|s| s.bg(move || theme().muted))
                                                 .child(
                                                     view()
                                                         .flex_1()
@@ -542,17 +586,97 @@ pub fn activity_page() -> impl IntoElement {
                                                                 )),
                                                         )
                                                         .child(
-                                                            text(SharedString::from(detail))
-                                                                .text_size(px(11.5))
-                                                                .truncate()
-                                                                .font_family(move || mono_family())
-                                                                .text_color(move || {
-                                                                    theme().muted_foreground
-                                                                }),
+                                                            text(move || {
+                                                                if kind_for_detail == "selector" {
+                                                                    let cur = store
+                                                                        .local_selector_cache
+                                                                        .get()
+                                                                        .get(&tag_for_detail)
+                                                                        .cloned()
+                                                                        .or_else(|| {
+                                                                            selected_for_detail
+                                                                                .clone()
+                                                                        })
+                                                                        .unwrap_or_else(|| {
+                                                                            "—".to_owned()
+                                                                        });
+                                                                    return SharedString::from(
+                                                                        format!("→ {cur}"),
+                                                                    );
+                                                                }
+                                                                let snap = store.snapshot.get();
+                                                                let rt = snap
+                                                                    .outbounds
+                                                                    .iter()
+                                                                    .find(|r| {
+                                                                        r.tag == tag_for_detail
+                                                                    });
+                                                                if let Some(quic) = rt
+                                                                    .and_then(|r| {
+                                                                        r.quality.as_ref()
+                                                                    })
+                                                                    .and_then(|q| {
+                                                                        q.sq_conn_stats.as_ref()
+                                                                    })
+                                                                    .and_then(|sq| {
+                                                                        sq.uplink.as_ref()
+                                                                    })
+                                                                {
+                                                                    SharedString::from(format!(
+                                                                        "{} · {} · {:.1}%",
+                                                                        endpoint_for_detail,
+                                                                        format_rtt_ms(quic.rtt),
+                                                                        quic.loss_percent()
+                                                                    ))
+                                                                } else if let Some(sni) =
+                                                                    &sni_for_detail
+                                                                {
+                                                                    SharedString::from(format!(
+                                                                        "{} · {}",
+                                                                        endpoint_for_detail, sni
+                                                                    ))
+                                                                } else {
+                                                                    SharedString::from(
+                                                                        endpoint_for_detail.clone(),
+                                                                    )
+                                                                }
+                                                            })
+                                                            .text_size(px(11.5))
+                                                            .truncate()
+                                                            .font_family(move || mono_family())
+                                                            .text_color(move || {
+                                                                theme().muted_foreground
+                                                            }),
                                                         ),
                                                 )
-                                                .child(latency_pill(probe, is_probing))
+                                                .child(dynamic(move || {
+                                                    let probes = store.local_probe_cache.get();
+                                                    let probing = store.probing_tags.get();
+                                                    let snap = store.snapshot.get();
+                                                    let rt = snap
+                                                        .outbounds
+                                                        .iter()
+                                                        .find(|r| r.tag == tag_for_probe);
+                                                    let probe =
+                                                        probes.get(&tag_for_probe).or_else(|| {
+                                                            rt.and_then(|r| r.quality.as_ref())
+                                                                .and_then(|q| q.probe.as_ref())
+                                                        });
+                                                    let is_probing = probing
+                                                        .iter()
+                                                        .any(|t| t == &tag_for_probe);
+                                                    latency_pill(probe, is_probing)
+                                                }));
+
+                                            if is_quic {
+                                                row.tooltip(quic_outbound_stats_tooltip(
+                                                    store,
+                                                    ob_for_tip,
+                                                ))
                                                 .into_element()
+                                            } else {
+                                                row.into_element()
+                                            }
                                         })
                                         .collect::<Vec<_>>()
                                 })),

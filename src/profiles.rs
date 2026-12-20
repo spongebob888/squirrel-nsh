@@ -7,9 +7,14 @@ use std::{
 use serde_json::{Value, json};
 use shadowquic::config::Config;
 
-use crate::models::{
-    AdminOutboundCandidate, AppearanceMode, BackendMode, DatabaseSummary, DnsSummary,
-    InboundSummary, OutboundSummary, ParsedProfileSummary, ProfileIndex, ProfileMeta,
+use crate::{
+    models::{
+        AdminOutboundCandidate, AppearanceMode, BackendMode, DatabaseSummary, DnsSummary,
+        InboundSummary, OutboundSummary, ParsedProfileSummary, ProfileIndex, ProfileMeta,
+    },
+    tun_route::{
+        TunRoutingPlan, apply_tun_routing_to_doc, extract_tun_routing_config, summarize_tun_routing,
+    },
 };
 
 pub const DEFAULT_PROBE_URL: &str = "http://cp.cloudflare.com/generate_204";
@@ -289,6 +294,7 @@ impl ProfileStorage {
             backend_mode: Some(BackendMode::Embedded),
             external_api_url: Some("http://127.0.0.1:9090".to_owned()),
             appearance: Some(AppearanceMode::System),
+            tun_auto_route: Some(true),
         };
         let _ = self.save_index(&index);
         index
@@ -353,15 +359,36 @@ pub fn parse_yaml_value(text: &str) -> Result<Value, String> {
     Ok(doc)
 }
 
-/// Prepares a runtime `shadowquic::config::Config` from YAML:
-/// - Normalizes relative `router.database[*].path` and `router.path` under `private_root`
-/// - Ensures parent directories of database files exist
-/// - Injects a loopback `restful-api` listener if omitted so Squirrel's telemetry & selector controls work
-/// - Validates the configuration with `Config::validate()`
+/// Validated runtime ShadowQUIC configuration plus optional REST API & TUN routing plans.
+#[derive(Debug, Clone)]
+pub struct PreparedRuntimeConfig {
+    pub config: Config,
+    pub api_endpoint: Option<(String, String)>,
+    pub tun_plan: Option<TunRoutingPlan>,
+}
+
+/// Prepares a runtime `shadowquic::config::Config` from YAML without applying TUN routing overrides.
 pub fn prepare_runtime_config(
     text: &str,
     private_root: &Path,
 ) -> Result<(Config, Option<(String, String)>), String> {
+    let prepared = prepare_runtime_config_with_tun(text, private_root, false)?;
+    Ok((prepared.config, prepared.api_endpoint))
+}
+
+/// Prepares a runtime `shadowquic::config::Config` from YAML:
+/// - Strips Squirrel-specific `android` and `tun-routing` blocks (validating `tun-routing`)
+/// - When `enable_tun_routing` is true and a `type: tun` inbound exists, assigns a deterministic
+///   TUN device name if omitted, injects outbound `fw-mark` for loop prevention, and builds a `TunRoutingPlan`
+/// - Normalizes relative `router.database[*].path` and `router.path` under `private_root`
+/// - Ensures parent directories of database files exist
+/// - Injects a loopback `restful-api` listener if omitted so Squirrel's telemetry & selector controls work
+/// - Validates the configuration with `Config::validate()`
+pub fn prepare_runtime_config_with_tun(
+    text: &str,
+    private_root: &Path,
+    enable_tun_routing: bool,
+) -> Result<PreparedRuntimeConfig, String> {
     let mut doc = parse_yaml_value(text)?;
     let root = doc
         .as_object_mut()
@@ -369,6 +396,10 @@ pub fn prepare_runtime_config(
 
     // Strip Android-only block if user imported a Squirrel Android profile.
     root.remove("android");
+
+    // Extract & validate optional Squirrel-only `tun-routing` block before ShadowQUIC deserialization.
+    let tun_cfg = extract_tun_routing_config(root)?;
+    let tun_plan = apply_tun_routing_to_doc(root, &tun_cfg, enable_tun_routing)?;
 
     if !root.contains_key("restful-api") {
         root.insert(
@@ -417,7 +448,11 @@ pub fn prepare_runtime_config(
         (base_url, secret)
     });
 
-    Ok((cfg, api_endpoint))
+    Ok(PreparedRuntimeConfig {
+        config: cfg,
+        api_endpoint,
+        tun_plan,
+    })
 }
 
 pub fn resolve_app_path(raw_path: &str, private_root: &Path) -> Result<PathBuf, String> {
@@ -681,7 +716,9 @@ pub fn summarize_yaml(text: &str, private_root: &Path) -> ParsedProfileSummary {
             .to_owned();
     }
 
-    match prepare_runtime_config(text, private_root) {
+    summary.tun_routing = summarize_tun_routing(&doc);
+
+    match prepare_runtime_config_with_tun(text, private_root, true) {
         Ok(_) => {
             summary.valid = true;
             summary.error = None;

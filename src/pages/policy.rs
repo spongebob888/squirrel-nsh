@@ -2,11 +2,12 @@ use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::{
-    models::{OutboundMode, OutboundSummary},
+    models::{OutboundMode, OutboundSummary, format_rtt_ms, is_quic_outbound_kind},
     store::use_store,
     ui::{
         BadgeTone, BtnVariant, icon_btn, icons, latency_pill, mono_family, pill_badge,
-        section_heading_icon, segmented_pills, styled_input, surface_card, token_color,
+        quic_outbound_stats_tooltip, section_heading_icon, segmented_pills, styled_input,
+        surface_card, token_color,
     },
 };
 
@@ -96,19 +97,13 @@ pub fn policy_page() -> impl IntoElement {
             }
 
             let all_outbounds = sum.outbounds.clone();
-            let sel_cache = store.local_selector_cache.get();
-            let probe_cache = store.local_probe_cache.get();
-            let probing = store.probing_tags.get();
 
             selectors
                 .into_iter()
                 .map(|group| {
                     let group_tag = group.tag.clone();
-                    let active_member = sel_cache
-                        .get(&group_tag)
-                        .cloned()
-                        .or_else(|| group.selected.clone())
-                        .unwrap_or_default();
+                    let group_tag_for_badge = group.tag.clone();
+                    let default_selected = group.selected.clone();
                     let members_for_probe = group.members.clone();
 
                     surface_card()
@@ -135,7 +130,16 @@ pub fn policy_page() -> impl IntoElement {
                                                 .text_color(move || theme().foreground),
                                         )
                                         .child(pill_badge(
-                                            SharedString::from(format!("→ {active_member}")),
+                                            move || {
+                                                let cur = store
+                                                    .local_selector_cache
+                                                    .get()
+                                                    .get(&group_tag_for_badge)
+                                                    .cloned()
+                                                    .or_else(|| default_selected.clone())
+                                                    .unwrap_or_default();
+                                                SharedString::from(format!("→ {cur}"))
+                                            },
                                             BadgeTone::Primary,
                                         ))
                                         .child(pill_badge(
@@ -162,13 +166,16 @@ pub fn policy_page() -> impl IntoElement {
                                 .flex_wrap()
                                 .gap(px(10.0))
                                 .children(group.members.into_iter().map(|member_tag| {
-                                    let is_selected = member_tag == active_member;
-                                    let meta =
-                                        all_outbounds.iter().find(|o| o.tag == member_tag);
+                                    let meta = all_outbounds
+                                        .iter()
+                                        .find(|o| o.tag == member_tag)
+                                        .cloned();
                                     let kind_label = meta
+                                        .as_ref()
                                         .map(|m| m.kind.to_uppercase())
                                         .unwrap_or_else(|| "NODE".to_owned());
                                     let subtitle = meta
+                                        .as_ref()
                                         .map(|m| {
                                             if let Some(sni) = &m.sni {
                                                 format!("{} · {}", m.endpoint, sni)
@@ -178,12 +185,42 @@ pub fn policy_page() -> impl IntoElement {
                                         })
                                         .unwrap_or_else(|| "Member route".to_owned());
 
-                                    let probe = probe_cache.get(&member_tag);
-                                    let is_probing = probing.iter().any(|t| t == &member_tag);
                                     let g_tag = group_tag.clone();
                                     let m_tag = member_tag.clone();
+                                    let g_tag_sel = group_tag.clone();
+                                    let m_tag_sel = member_tag.clone();
+                                    let fallback_sel = group.selected.clone();
+                                    let g_tag_bg = g_tag_sel.clone();
+                                    let m_tag_bg = m_tag_sel.clone();
+                                    let fb_bg = fallback_sel.clone();
+                                    let g_tag_bd = g_tag_sel.clone();
+                                    let m_tag_bd = m_tag_sel.clone();
+                                    let fb_bd = fallback_sel.clone();
+                                    let g_tag_hv = g_tag_sel.clone();
+                                    let m_tag_hv = m_tag_sel.clone();
+                                    let fb_hv = fallback_sel.clone();
+                                    let g_tag_dot = g_tag_sel.clone();
+                                    let m_tag_dot = m_tag_sel.clone();
+                                    let fb_dot = fallback_sel.clone();
+                                    let probe_tag = member_tag.clone();
 
-                                    button()
+                                    fn is_member_selected(
+                                        store: crate::store::AppStore,
+                                        g: &str,
+                                        m: &str,
+                                        fb: &Option<String>,
+                                    ) -> bool {
+                                        store
+                                            .local_selector_cache
+                                            .get()
+                                            .get(g)
+                                            .cloned()
+                                            .or_else(|| fb.clone())
+                                            .as_deref()
+                                            == Some(m)
+                                    }
+
+                                    let card = button()
                                         .w(px(252.0))
                                         .flex_col()
                                         .p(px(12.0))
@@ -191,7 +228,7 @@ pub fn policy_page() -> impl IntoElement {
                                         .rounded_xl()
                                         .cursor_pointer()
                                         .bg(move || {
-                                            if is_selected {
+                                            if is_member_selected(store, &g_tag_bg, &m_tag_bg, &fb_bg) {
                                                 token_color("info-soft")
                                             } else {
                                                 token_color("surface-subtle")
@@ -199,7 +236,7 @@ pub fn policy_page() -> impl IntoElement {
                                         })
                                         .border_2()
                                         .border_color(move || {
-                                            if is_selected {
+                                            if is_member_selected(store, &g_tag_bd, &m_tag_bd, &fb_bd) {
                                                 theme().primary
                                             } else {
                                                 theme().border
@@ -207,7 +244,7 @@ pub fn policy_page() -> impl IntoElement {
                                         })
                                         .hover(move |s| {
                                             s.border_color(move || {
-                                                if is_selected {
+                                                if is_member_selected(store, &g_tag_hv, &m_tag_hv, &fb_hv) {
                                                     theme().primary
                                                 } else {
                                                     theme().ring.opacity(0.55)
@@ -215,7 +252,10 @@ pub fn policy_page() -> impl IntoElement {
                                             })
                                         })
                                         .on_press(move || {
-                                            store.select_policy_member(g_tag.clone(), m_tag.clone());
+                                            store.select_policy_member(
+                                                g_tag.clone(),
+                                                m_tag.clone(),
+                                            );
                                         })
                                         .child(
                                             view()
@@ -232,7 +272,12 @@ pub fn policy_page() -> impl IntoElement {
                                                                 .size(px(8.0))
                                                                 .rounded_full()
                                                                 .bg(move || {
-                                                                    if is_selected {
+                                                                    if is_member_selected(
+                                                                        store,
+                                                                        &g_tag_dot,
+                                                                        &m_tag_dot,
+                                                                        &fb_dot,
+                                                                    ) {
                                                                         theme().primary
                                                                     } else {
                                                                         theme()
@@ -250,7 +295,24 @@ pub fn policy_page() -> impl IntoElement {
                                                             .text_color(move || theme().foreground),
                                                         ),
                                                 )
-                                                .child(latency_pill(probe, is_probing)),
+                                                .child(dynamic(move || {
+                                                    let probes = store.local_probe_cache.get();
+                                                    let probing = store.probing_tags.get();
+                                                    let snap = store.snapshot.get();
+                                                    let rt = snap
+                                                        .outbounds
+                                                        .iter()
+                                                        .find(|r| r.tag == probe_tag);
+                                                    let probe =
+                                                        probes.get(&probe_tag).or_else(|| {
+                                                            rt.and_then(|r| r.quality.as_ref())
+                                                                .and_then(|q| q.probe.as_ref())
+                                                        });
+                                                    let is_probing = probing
+                                                        .iter()
+                                                        .any(|t| t == &probe_tag);
+                                                    latency_pill(probe, is_probing)
+                                                })),
                                         )
                                         .child(
                                             view()
@@ -272,7 +334,16 @@ pub fn policy_page() -> impl IntoElement {
                                                     SharedString::from(kind_label),
                                                     BadgeTone::Neutral,
                                                 )),
-                                        )
+                                        );
+
+                                    if let Some(ob_meta) =
+                                        meta.filter(|m| is_quic_outbound_kind(&m.kind))
+                                    {
+                                        card.tooltip(quic_outbound_stats_tooltip(store, ob_meta))
+                                            .into_element()
+                                    } else {
+                                        card.into_element()
+                                    }
                                 })),
                         )
                         .into_element()
@@ -287,9 +358,6 @@ pub fn policy_page() -> impl IntoElement {
         ))
         .child(dynamic(move || {
             let sum = store.parsed_summary.get();
-            let snap = store.snapshot.get();
-            let probes = store.local_probe_cache.get();
-            let probing = store.probing_tags.get();
 
             let endpoints: Vec<OutboundSummary> = sum
                 .outbounds
@@ -302,16 +370,8 @@ pub fn policy_page() -> impl IntoElement {
                 .flex_wrap()
                 .gap(px(12.0))
                 .children(endpoints.into_iter().map(|ob| {
-                    let rt = snap.outbounds.iter().find(|r| r.tag == ob.tag);
-                    let probe = probes.get(&ob.tag).or_else(|| {
-                        rt.and_then(|r| r.quality.as_ref())
-                            .and_then(|q| q.probe.as_ref())
-                    });
-                    let is_probing = probing.iter().any(|t| t == &ob.tag);
-                    let quic_stats = rt
-                        .and_then(|r| r.quality.as_ref())
-                        .and_then(|q| q.sq_conn_stats.as_ref());
-
+                    let is_quic = is_quic_outbound_kind(&ob.kind);
+                    let ob_for_tip = ob.clone();
                     let mut feature_tags = Vec::new();
                     if ob.zero_rtt == Some(true) {
                         feature_tags.push("0-RTT");
@@ -327,27 +387,17 @@ pub fn policy_page() -> impl IntoElement {
                         feature_tags.push("SNI");
                     }
 
-                    let quic_line = if let Some(sq) = quic_stats
-                        && let Some(up) = &sq.uplink
-                    {
-                        Some(format!(
-                            "RTT {} ms · MTU {} · {:.1}% loss",
-                            up.rtt,
-                            up.current_mtu,
-                            up.loss_percent()
-                        ))
-                    } else {
-                        probe
-                            .and_then(|p| p.error.as_deref())
-                            .map(|err| err.to_owned())
-                    };
-
                     let probe_tag = ob.tag.clone();
+                    let probe_pill_tag = ob.tag.clone();
+                    let telemetry_tag = ob.tag.clone();
+                    let card_test_id = format!("policy-outbound-{}", ob.tag);
 
-                    surface_card()
+                    let card = surface_card()
+                        .test_id(&card_test_id)
                         .w(px(390.0))
                         .p(px(13.0))
                         .gap(px(6.0))
+                        .hover(|s| s.border_color(move || theme().ring.opacity(0.55)))
                         .child(
                             view()
                                 .flex_row()
@@ -377,7 +427,24 @@ pub fn policy_page() -> impl IntoElement {
                                         .flex_row()
                                         .items_center()
                                         .gap(px(6.0))
-                                        .child(latency_pill(probe, is_probing))
+                                        .child(dynamic(move || {
+                                            let probes = store.local_probe_cache.get();
+                                            let probing = store.probing_tags.get();
+                                            let snap = store.snapshot.get();
+                                            let rt = snap
+                                                .outbounds
+                                                .iter()
+                                                .find(|r| r.tag == probe_pill_tag);
+                                            let probe =
+                                                probes.get(&probe_pill_tag).or_else(|| {
+                                                    rt.and_then(|r| r.quality.as_ref())
+                                                        .and_then(|q| q.probe.as_ref())
+                                                });
+                                            let is_probing = probing
+                                                .iter()
+                                                .any(|t| t == &probe_pill_tag);
+                                            latency_pill(probe, is_probing)
+                                        }))
                                         .child(icon_btn(
                                             icons::ICON_BOLT,
                                             "Probe",
@@ -397,15 +464,51 @@ pub fn policy_page() -> impl IntoElement {
                             .truncate()
                             .text_color(move || theme().muted_foreground),
                         )
-                        .when_some(quic_line, |c, line| {
-                            c.child(
-                                text(SharedString::from(line))
+                        .child(dynamic(move || {
+                            let snap = store.snapshot.get();
+                            let probes = store.local_probe_cache.get();
+                            let rt = snap
+                                .outbounds
+                                .iter()
+                                .find(|r| r.tag == telemetry_tag);
+                            let probe = probes.get(&telemetry_tag).or_else(|| {
+                                rt.and_then(|r| r.quality.as_ref())
+                                    .and_then(|q| q.probe.as_ref())
+                            });
+                            let quic_stats = rt
+                                .and_then(|r| r.quality.as_ref())
+                                .and_then(|q| q.sq_conn_stats.as_ref());
+
+                            let line = if let Some(sq) = quic_stats
+                                && let Some(up) = &sq.uplink
+                            {
+                                Some(format!(
+                                    "RTT {} · MTU {} · {:.1}% loss",
+                                    format_rtt_ms(up.rtt),
+                                    up.current_mtu,
+                                    up.loss_percent()
+                                ))
+                            } else {
+                                probe
+                                    .and_then(|p| p.error.as_deref())
+                                    .map(str::to_owned)
+                            };
+
+                            line.map(|l| {
+                                text(SharedString::from(l))
                                     .text_size(px(11.0))
                                     .font_family(move || mono_family())
                                     .truncate()
-                                    .text_color(move || theme().muted_foreground),
-                            )
-                        })
+                                    .text_color(move || theme().muted_foreground)
+                            })
+                        }));
+
+                    if is_quic {
+                        card.tooltip(quic_outbound_stats_tooltip(store, ob_for_tip))
+                            .into_element()
+                    } else {
+                        card.into_element()
+                    }
                 }))
         }))
 }

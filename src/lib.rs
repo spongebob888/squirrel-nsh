@@ -5,6 +5,7 @@ pub mod models;
 pub mod pages;
 pub mod profiles;
 pub mod store;
+pub mod tun_route;
 pub mod ui;
 
 use std::path::PathBuf;

@@ -1,10 +1,16 @@
 pub mod charts;
 pub mod icons;
 
-use nsh_base::{ButtonElement, button, input, theme};
+use nsh_base::{ButtonElement, TooltipElement, button, input, theme, tooltip};
 use nsh_core::prelude::*;
 
-use crate::models::ProbeResult;
+use crate::{
+    models::{
+        OutboundSummary, ProbeResult, QuicDirectionStats, format_bytes, format_duration_ms,
+        format_rtt_ms,
+    },
+    store::AppStore,
+};
 
 /// Reads a custom semantic color token defined in `theme.json` (`success`, `warning`, `danger`, etc.).
 pub fn token_color(name: &'static str) -> AdaptiveColor {
@@ -120,6 +126,315 @@ pub fn tooltip_chip(label: &'static str) -> View {
                 .text_size(px(11.0))
                 .font_weight(FontWeight::MEDIUM)
                 .whitespace_nowrap()
+                .text_color(move || theme().popover_foreground),
+        )
+}
+
+/// Rich live hover stats popover for `shadowquic` and `sunnyquic` outbounds.
+/// Reads live telemetry reactively so hovering updates in place without closing on poll ticks.
+pub fn quic_outbound_stats_tooltip(store: AppStore, outbound: OutboundSummary) -> TooltipElement {
+    let tag = outbound.tag.clone();
+    let kind_label = outbound.kind.to_uppercase();
+    let endpoint_line = match &outbound.sni {
+        Some(sni) => format!("{} · {}", outbound.endpoint, sni),
+        None => outbound.endpoint.clone(),
+    };
+    let mut transport_parts = Vec::new();
+    if outbound.zero_rtt == Some(true) {
+        transport_parts.push("0-RTT".to_owned());
+    }
+    if let Some(cc) = &outbound.congestion {
+        transport_parts.push(cc.to_uppercase());
+    }
+    let transport_line = transport_parts.join(" · ");
+
+    tooltip()
+        .delay(180.0)
+        .placement(Placement::Top)
+        .offset(px(6.0))
+        .margin(px(8.0))
+        .child(
+            view()
+                .w(px(292.0))
+                .flex_col()
+                .p(px(11.0))
+                .gap(px(8.0))
+                .rounded_xl()
+                .bg(move || theme().popover)
+                .border_1()
+                .border_color(move || theme().border)
+                .shadow_md()
+                .child(dynamic(move || {
+                    let running = store.phase.get().is_running();
+                    let snap = store.snapshot.get();
+                    let probes = store.local_probe_cache.get();
+                    let rt = snap.outbounds.iter().find(|r| r.tag == tag);
+                    let sq_stats = rt
+                        .and_then(|r| r.quality.as_ref())
+                        .and_then(|q| q.sq_conn_stats.as_ref());
+                    let probe = probes.get(&tag).or_else(|| {
+                        rt.and_then(|r| r.quality.as_ref())
+                            .and_then(|q| q.probe.as_ref())
+                    });
+
+                    // Aggregate active sessions & traffic routed through this outbound
+                    let mut tcp_conns = 0u64;
+                    let mut udp_conns = 0u64;
+                    let mut up_bytes = 0u64;
+                    let mut down_bytes = 0u64;
+                    for conn in &snap.connections {
+                        if conn.outbound.as_deref() == Some(tag.as_str()) {
+                            if conn.protocol.eq_ignore_ascii_case("udp") {
+                                udp_conns += 1;
+                            } else {
+                                tcp_conns += 1;
+                            }
+                            up_bytes = up_bytes.saturating_add(conn.upload_bytes.unwrap_or(0));
+                            down_bytes =
+                                down_bytes.saturating_add(conn.download_bytes.unwrap_or(0));
+                        }
+                    }
+
+                    let (status_label, status_tone) = if sq_stats.is_some() {
+                        ("CONNECTED", BadgeTone::Success)
+                    } else if running {
+                        ("IDLE", BadgeTone::Neutral)
+                    } else {
+                        ("STOPPED", BadgeTone::Neutral)
+                    };
+
+                    let mut children: Vec<AnyElement> = Vec::new();
+
+                    // 1. Header: Tag + Protocol + Link State
+                    children.push(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(6.0))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .flex_row()
+                                    .items_center()
+                                    .overflow_hidden()
+                                    .gap(px(6.0))
+                                    .child(
+                                        text(SharedString::from(tag.clone()))
+                                            .text_size(px(12.5))
+                                            .font_weight(FontWeight::BOLD)
+                                            .truncate()
+                                            .text_color(move || theme().popover_foreground),
+                                    )
+                                    .child(pill_badge(
+                                        SharedString::from(kind_label.clone()),
+                                        BadgeTone::Primary,
+                                    )),
+                            )
+                            .child(pill_badge(SharedString::from(status_label), status_tone))
+                            .into_element(),
+                    );
+
+                    // 2. Endpoint & Transport flags
+                    let meta_line = if transport_line.is_empty() {
+                        endpoint_line.clone()
+                    } else {
+                        format!("{endpoint_line} · {transport_line}")
+                    };
+                    children.push(
+                        text(SharedString::from(meta_line))
+                            .text_size(px(10.5))
+                            .font_family(move || mono_family())
+                            .truncate()
+                            .text_color(move || theme().muted_foreground)
+                            .into_element(),
+                    );
+
+                    // 3. QUIC Uplink / Downlink telemetry block
+                    if let Some(sq) = sq_stats {
+                        let mut stats_box = view()
+                            .flex_col()
+                            .p(px(8.0))
+                            .gap(px(6.0))
+                            .rounded_lg()
+                            .bg(move || token_color("surface-subtle"));
+
+                        if let Some(up) = &sq.uplink {
+                            stats_box = stats_box.child(quic_dir_row("Uplink", "↑", "upload", up));
+                        }
+                        if let Some(down) = &sq.downlink {
+                            stats_box =
+                                stats_box.child(quic_dir_row("Downlink", "↓", "download", down));
+                        }
+
+                        let mut timing_parts = Vec::new();
+                        if let Some(dur) = sq.duration_ms {
+                            timing_parts.push(format!("Uptime {}", format_duration_ms(dur)));
+                        }
+                        if let Some(age) = sq.sample_age_ms {
+                            timing_parts.push(format!("Sampled {} ago", format_duration_ms(age)));
+                        }
+                        if !timing_parts.is_empty() {
+                            stats_box = stats_box.child(
+                                view()
+                                    .pt(px(4.0))
+                                    .border_t_1()
+                                    .border_t_color(move || theme().border)
+                                    .child(
+                                        text(SharedString::from(timing_parts.join(" · ")))
+                                            .text_size(px(10.5))
+                                            .font_family(move || mono_family())
+                                            .tabular_nums()
+                                            .text_color(move || theme().muted_foreground),
+                                    ),
+                            );
+                        }
+                        children.push(stats_box.into_element());
+                    } else {
+                        let empty_msg = if running {
+                            "No active QUIC connection stats yet"
+                        } else {
+                            "Start engine to collect QUIC stats"
+                        };
+                        children.push(
+                            view()
+                                .p(px(8.0))
+                                .rounded_lg()
+                                .bg(move || token_color("surface-subtle"))
+                                .child(
+                                    text(empty_msg)
+                                        .text_size(px(11.0))
+                                        .text_color(move || theme().muted_foreground),
+                                )
+                                .into_element(),
+                        );
+                    }
+
+                    // 4. Probe & Active Sessions Footer
+                    let total_conns = tcp_conns + udp_conns;
+                    if probe.is_some() || total_conns > 0 {
+                        let mut footer = view()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .pt(px(6.0))
+                            .border_t_1()
+                            .border_t_color(move || theme().border);
+
+                        if let Some(p) = probe {
+                            let probe_text = if p.status == "ok" {
+                                p.latency_ms
+                                    .map(|ms| format!("{ms} ms"))
+                                    .unwrap_or_else(|| "ok".to_owned())
+                            } else if let Some(err) = &p.error {
+                                format!("{} ({err})", p.status)
+                            } else {
+                                p.status.clone()
+                            };
+                            footer = footer.child(tooltip_kv_row("HTTP Probe", probe_text));
+                        }
+
+                        if total_conns > 0 {
+                            footer = footer.child(tooltip_kv_row(
+                                "Active",
+                                format!(
+                                    "{total_conns} ({tcp_conns}T·{udp_conns}U)  ▼{} ▲{}",
+                                    format_bytes(down_bytes),
+                                    format_bytes(up_bytes)
+                                ),
+                            ));
+                        }
+                        children.push(footer.into_element());
+                    }
+
+                    children
+                })),
+        )
+}
+
+fn quic_dir_row(
+    label: &'static str,
+    arrow: &'static str,
+    accent_token: &'static str,
+    stats: &QuicDirectionStats,
+) -> View {
+    let loss = stats.loss_percent();
+    let pkts = format!("{}/{} lost", stats.lost_packets, stats.sent_packets);
+    let summary = format!(
+        "{} · {:.2}% · MTU {}",
+        format_rtt_ms(stats.rtt),
+        loss,
+        stats.current_mtu
+    );
+
+    view()
+        .flex_col()
+        .gap(px(1.5))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(6.0))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.0))
+                        .child(
+                            text(arrow)
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(move || token_color(accent_token)),
+                        )
+                        .child(
+                            text(label)
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().popover_foreground),
+                        ),
+                )
+                .child(
+                    text(SharedString::from(summary))
+                        .text_size(px(11.0))
+                        .font_family(move || mono_family())
+                        .tabular_nums()
+                        .text_color(move || theme().popover_foreground),
+                ),
+        )
+        .child(
+            view()
+                .flex_row()
+                .justify_end()
+                .child(
+                    text(SharedString::from(pkts))
+                        .text_size(px(10.0))
+                        .font_family(move || mono_family())
+                        .tabular_nums()
+                        .text_color(move || theme().muted_foreground),
+                ),
+        )
+}
+
+fn tooltip_kv_row(label: &'static str, value: String) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .child(
+            text(label)
+                .text_size(px(10.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || theme().muted_foreground),
+        )
+        .child(
+            text(SharedString::from(value))
+                .flex_1()
+                .text_right()
+                .text_size(px(10.5))
+                .font_family(move || mono_family())
+                .tabular_nums()
+                .truncate()
                 .text_color(move || theme().popover_foreground),
         )
 }

@@ -425,6 +425,35 @@ pub fn tools_page() -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .justify_between()
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.0))
+                                .child(
+                                    icons::icon(icons::ICON_SHIELD, 14.0)
+                                        .text_color(move || theme().muted_foreground),
+                                )
+                                .child(
+                                    text("TUN Route")
+                                        .text_size(px(12.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(move || theme().foreground),
+                                ),
+                        )
+                        .child(
+                            view().w(px(220.0)).child(segmented_pills(
+                                vec![(true, "Auto"), (false, "Off")],
+                                move || store.tun_auto_route.get(),
+                                move |enabled| store.set_tun_auto_route(enabled),
+                            )),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
                         .pt(px(4.0))
                         .border_t_1()
                         .border_t_color(move || theme().border)

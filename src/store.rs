@@ -13,7 +13,9 @@ use crate::{
         poll_runtime_snapshot, probe_outbound, remove_custom_database_rule, select_outbound_member,
         stream_live_logs,
     },
-    engine::{check_embedded_health, start_embedded_core, stop_embedded_core},
+    engine::{
+        check_embedded_health, start_embedded_core_with_options, stop_embedded_core,
+    },
     models::{
         AppearanceMode, BackendMode, CustomRuleList, EnginePhase, LogRecord, NavTab, OutboundMode,
         ParsedProfileSummary, ProbeResult, ProfileIndex, ProfileMeta, RemoteUserStatRow,
@@ -23,6 +25,7 @@ use crate::{
         DEFAULT_PROBE_URL, ProfileStorage, TEMPLATE_DIRECT_TEST, TEMPLATE_MIXED_CN,
         TEMPLATE_TUN_CN, resolve_app_path, summarize_yaml, update_selector_in_yaml,
     },
+    tun_route::TunRoutingStatus,
 };
 
 pub const HISTORY_LEN: usize = 60;
@@ -90,6 +93,8 @@ pub struct AppStore {
     pub external_api_secret: Signal<String>,
     pub probe_url: Signal<String>,
     pub poll_interval_ms: Signal<u64>,
+    pub tun_auto_route: Signal<bool>,
+    pub active_tun_routing: Signal<Option<TunRoutingStatus>>,
 
     pub snapshot: Signal<RuntimeSnapshot>,
     pub history: Signal<Vec<SpeedSample>>,
@@ -143,6 +148,7 @@ impl AppStore {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "http://127.0.0.1:9090".to_owned());
         let initial_appearance = index.appearance.unwrap_or(AppearanceMode::System);
+        let initial_tun_auto_route = index.tun_auto_route.unwrap_or(true);
 
         let mut selector_cache = BTreeMap::new();
         for ob in &summary.outbounds {
@@ -179,6 +185,8 @@ impl AppStore {
             external_api_secret: signal(String::new()),
             probe_url: signal(initial_probe),
             poll_interval_ms: signal(1000),
+            tun_auto_route: signal(initial_tun_auto_route),
+            active_tun_routing: signal(None),
 
             snapshot: signal(RuntimeSnapshot::default()),
             history: signal(vec![SpeedSample::default(); HISTORY_LEN]),
@@ -292,8 +300,23 @@ impl AppStore {
         idx.backend_mode = Some(self.backend_mode.get_untracked());
         idx.external_api_url = Some(self.external_api_url.get_untracked());
         idx.appearance = Some(self.appearance.get_untracked());
+        idx.tun_auto_route = Some(self.tun_auto_route.get_untracked());
         self.profile_index.set(idx.clone());
         let _ = self.storage().save_index(&idx);
+    }
+
+    pub fn set_tun_auto_route(&self, enabled: bool) {
+        self.tun_auto_route.set(enabled);
+        self.persist_preferences();
+        if self.phase.get_untracked().is_running()
+            && self.backend_mode.get_untracked() == BackendMode::Embedded
+            && self.parsed_summary.get_untracked().has_tun
+        {
+            self.notify(
+                NoticeTone::Info,
+                "Updated TUN auto-route setting — click Reload Core to apply.",
+            );
+        }
     }
 
     pub fn active_profile(&self) -> ProfileMeta {
@@ -855,6 +878,7 @@ impl AppStore {
             let next_epoch = store.session_epoch.get_untracked() + 1;
             store.session_epoch.set(next_epoch);
             let _ = run_on_os_thread(stop_embedded_core).await;
+            store.active_tun_routing.set(None);
             store.phase.set(EnginePhase::Stopped);
             store.start_engine();
         });
@@ -885,9 +909,12 @@ impl AppStore {
             BackendMode::Embedded => {
                 let yaml = self.yaml_draft.get_untracked().to_string();
                 let root = self.storage_root.get_untracked();
+                let enable_tun_routing = self.tun_auto_route.get_untracked();
                 self.spawn_task(async move {
-                    let start_res =
-                        run_on_os_thread(move || start_embedded_core(&yaml, &root)).await;
+                    let start_res = run_on_os_thread(move || {
+                        start_embedded_core_with_options(&yaml, &root, enable_tun_routing)
+                    })
+                    .await;
                     if store.session_epoch.get_untracked() != epoch {
                         return;
                     }
@@ -896,6 +923,7 @@ impl AppStore {
                             let api_url = info.api_base_url.clone().unwrap_or_default();
                             store.active_api_base.set(api_url.clone());
                             store.active_api_secret.set(info.api_secret.clone());
+                            store.active_tun_routing.set(info.tun_routing.clone());
                             store.phase.set(EnginePhase::Running);
                             store.push_local_log(
                                 "INFO",
@@ -906,17 +934,46 @@ impl AppStore {
                                     format!("ShadowQUIC core started — telemetry bound at {api_url}")
                                 },
                             );
-                            store.notify(NoticeTone::Success, "ShadowQUIC engine is active.");
+                            if let Some(ref tun) = info.tun_routing {
+                                store.push_local_log(
+                                    "INFO",
+                                    "squirrel::tun",
+                                    format!(
+                                        "TUN policy routing active: {} ({} rules)",
+                                        tun.summary_line(),
+                                        tun.rules_installed
+                                    ),
+                                );
+                                if let Some(ref warn) = tun.warning {
+                                    store.push_local_log("WARN", "squirrel::tun", warn.clone());
+                                    store.notify(
+                                        NoticeTone::Warning,
+                                        format!("ShadowQUIC active with TUN warning: {warn}"),
+                                    );
+                                } else {
+                                    store.notify(
+                                        NoticeTone::Success,
+                                        format!(
+                                            "ShadowQUIC engine is active (TUN routed via {}).",
+                                            tun.device
+                                        ),
+                                    );
+                                }
+                            } else {
+                                store.notify(NoticeTone::Success, "ShadowQUIC engine is active.");
+                            }
                             if !api_url.is_empty() {
                                 store.launch_telemetry_workers(epoch, api_url, info.api_secret, true);
                             }
                         }
                         Ok(Err(err)) => {
+                            store.active_tun_routing.set(None);
                             store.phase.set(EnginePhase::Error(err.clone()));
                             store.push_local_log("ERROR", "shadowquic::core", err.clone());
                             store.notify(NoticeTone::Danger, err);
                         }
                         Err(join_err) => {
+                            store.active_tun_routing.set(None);
                             let msg = format!("Startup worker failed: {join_err}");
                             store.phase.set(EnginePhase::Error(msg.clone()));
                             store.notify(NoticeTone::Danger, msg);
@@ -996,6 +1053,7 @@ impl AppStore {
             }
             store.phase.set(EnginePhase::Stopped);
             store.active_api_base.set(String::new());
+            store.active_tun_routing.set(None);
             store.snapshot.update(|s| {
                 s.connected = false;
                 s.upload_bps = 0.0;
@@ -1066,6 +1124,7 @@ impl AppStore {
                     match run_on_os_thread(check_embedded_health).await {
                         Ok(Err(crash_err)) => {
                             if poll_store.session_epoch.get_untracked() == epoch {
+                                poll_store.active_tun_routing.set(None);
                                 poll_store.phase.set(EnginePhase::Error(crash_err.clone()));
                                 poll_store.push_local_log("ERROR", "shadowquic::core", crash_err.clone());
                                 poll_store.notify(NoticeTone::Danger, crash_err);
@@ -1074,6 +1133,7 @@ impl AppStore {
                         }
                         Ok(Ok(None)) => {
                             if poll_store.session_epoch.get_untracked() == epoch {
+                                poll_store.active_tun_routing.set(None);
                                 poll_store.phase.set(EnginePhase::Stopped);
                             }
                             break;

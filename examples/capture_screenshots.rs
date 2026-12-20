@@ -355,13 +355,13 @@ fn seed_showcase_telemetry(store: AppStore) {
                         uplink: Some(QuicDirectionStats {
                             lost_packets: 2,
                             sent_packets: 18_450,
-                            rtt: 24,
+                            rtt: 24.0,
                             current_mtu: 1360,
                         }),
                         downlink: Some(QuicDirectionStats {
                             lost_packets: 3,
                             sent_packets: 42_910,
-                            rtt: 25,
+                            rtt: 25.0,
                             current_mtu: 1360,
                         }),
                         sample_age_ms: Some(220),
@@ -378,7 +378,7 @@ fn seed_showcase_telemetry(store: AppStore) {
                         uplink: Some(QuicDirectionStats {
                             lost_packets: 5,
                             sent_packets: 9_820,
-                            rtt: 41,
+                            rtt: 41.0,
                             current_mtu: 1340,
                         }),
                         downlink: None,
@@ -396,7 +396,7 @@ fn seed_showcase_telemetry(store: AppStore) {
                         uplink: Some(QuicDirectionStats {
                             lost_packets: 4,
                             sent_packets: 4_120,
-                            rtt: 65,
+                            rtt: 65.0,
                             current_mtu: 1300,
                         }),
                         downlink: None,
@@ -414,7 +414,7 @@ fn seed_showcase_telemetry(store: AppStore) {
                         uplink: Some(QuicDirectionStats {
                             lost_packets: 19,
                             sent_packets: 2_310,
-                            rtt: 169,
+                            rtt: 169.0,
                             current_mtu: 1280,
                         }),
                         downlink: None,

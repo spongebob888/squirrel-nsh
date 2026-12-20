@@ -7,19 +7,24 @@ use std::{
 use tokio::{runtime::Runtime, sync::oneshot, task::JoinHandle};
 use tracing_subscriber::prelude::*;
 
-use crate::profiles::prepare_runtime_config;
+use crate::{
+    profiles::prepare_runtime_config_with_tun,
+    tun_route::{TunRouteHandle, TunRoutingStatus},
+};
 
 /// Information about a running embedded ShadowQUIC core instance.
 #[derive(Debug, Clone)]
 pub struct RunningCoreInfo {
     pub api_base_url: Option<String>,
     pub api_secret: String,
+    pub tun_routing: Option<TunRoutingStatus>,
 }
 
 struct EmbeddedSession {
     runtime: Runtime,
     stop_tx: oneshot::Sender<()>,
     task: JoinHandle<Result<(), String>>,
+    tun_routes: Option<TunRouteHandle>,
     info: RunningCoreInfo,
 }
 
@@ -39,8 +44,18 @@ pub fn init_tracing_log_layer() {
     });
 }
 
-/// Starts the embedded ShadowQUIC `Manager` in its own multi-thread Tokio runtime.
+/// Starts the embedded ShadowQUIC `Manager` with automatic TUN OS routing enabled.
 pub fn start_embedded_core(yaml: &str, private_root: &Path) -> Result<RunningCoreInfo, String> {
+    start_embedded_core_with_options(yaml, private_root, true)
+}
+
+/// Starts the embedded ShadowQUIC `Manager` in its own multi-thread Tokio runtime,
+/// optionally installing Linux policy routing rules for a configured `type: tun` inbound.
+pub fn start_embedded_core_with_options(
+    yaml: &str,
+    private_root: &Path,
+    enable_tun_routing: bool,
+) -> Result<RunningCoreInfo, String> {
     init_tracing_log_layer();
 
     let mut guard = EMBEDDED_CORE.lock().unwrap_or_else(|p| p.into_inner());
@@ -50,15 +65,17 @@ pub fn start_embedded_core(yaml: &str, private_root: &Path) -> Result<RunningCor
         }
         // Clean up finished stale session before starting anew.
         if let Some(old) = guard.take() {
+            if let Some(routes) = old.tun_routes {
+                routes.teardown();
+            }
             old.runtime.shutdown_timeout(Duration::from_millis(500));
         }
     }
 
-    let (cfg, api_endpoint) = prepare_runtime_config(yaml, private_root)?;
-    let info = RunningCoreInfo {
-        api_base_url: api_endpoint.as_ref().map(|(u, _)| u.clone()),
-        api_secret: api_endpoint.map(|(_, s)| s).unwrap_or_default(),
-    };
+    let prepared = prepare_runtime_config_with_tun(yaml, private_root, enable_tun_routing)?;
+    let cfg = prepared.config;
+    let api_endpoint = prepared.api_endpoint;
+    let tun_plan = prepared.tun_plan;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
@@ -80,6 +97,27 @@ pub fn start_embedded_core(yaml: &str, private_root: &Path) -> Result<RunningCor
         }
     };
 
+    // Install OS policy routes once the TUN device has been created by `build_manager()`.
+    let (tun_routes, tun_routing_status) = if let Some(ref plan) = tun_plan {
+        match TunRouteHandle::install(plan) {
+            Ok((handle, status)) => (Some(handle), Some(status)),
+            Err(err) => {
+                drop(manager);
+                runtime.shutdown_timeout(Duration::from_millis(500));
+                return Err(enhance_startup_error(&err));
+            }
+        }
+    } else {
+        (None, None)
+    };
+
+    let info = RunningCoreInfo {
+        api_base_url: api_endpoint.as_ref().map(|(u, _)| u.clone()),
+        api_secret: api_endpoint.map(|(_, s)| s).unwrap_or_default(),
+        tun_routing: tun_routing_status,
+    };
+
+    let task_tun_routes = tun_routes.clone();
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
     let task = runtime.spawn(async move {
         tracing::info!(target: "shadowquic::squirrel", "Embedded ShadowQUIC manager started");
@@ -89,6 +127,9 @@ pub fn start_embedded_core(yaml: &str, private_root: &Path) -> Result<RunningCor
             })
             .await
             .map_err(|e| e.to_string());
+        if let Some(routes) = task_tun_routes {
+            routes.teardown();
+        }
         if let Err(ref error) = res {
             tracing::error!(target: "shadowquic::squirrel", %error, "ShadowQUIC manager exited with error");
         } else {
@@ -100,6 +141,9 @@ pub fn start_embedded_core(yaml: &str, private_root: &Path) -> Result<RunningCor
     // Brief health check (80ms) to catch immediate listener bind failures in `run_until`.
     std::thread::sleep(Duration::from_millis(80));
     if task.is_finished() {
+        if let Some(routes) = tun_routes {
+            routes.teardown();
+        }
         let outcome = runtime.block_on(task);
         runtime.shutdown_timeout(Duration::from_millis(500));
         return match outcome {
@@ -114,6 +158,7 @@ pub fn start_embedded_core(yaml: &str, private_root: &Path) -> Result<RunningCor
         runtime,
         stop_tx,
         task,
+        tun_routes,
         info,
     });
     Ok(ret)
@@ -122,10 +167,16 @@ pub fn start_embedded_core(yaml: &str, private_root: &Path) -> Result<RunningCor
 fn enhance_startup_error(raw: &str) -> String {
     let lower = raw.to_lowercase();
     if (lower.contains("operation not permitted") || lower.contains("permission denied"))
-        && (lower.contains("tun") || lower.contains("net_admin") || lower.contains("ioctl"))
+        && (lower.contains("tun")
+            || lower.contains("net_admin")
+            || lower.contains("ioctl")
+            || lower.contains("netlink")
+            || lower.contains("policy rule")
+            || lower.contains("route")
+            || lower.contains("mark"))
     {
         format!(
-            "{raw} — Creating a Linux TUN interface requires CAP_NET_ADMIN (or switch to a Mixed/SOCKS profile)."
+            "{raw} — Linux TUN & policy routing require CAP_NET_ADMIN (run with sudo or `sudo setcap cap_net_admin+ep <binary>`), or disable TUN Route in Tools / switch to a Mixed/SOCKS profile."
         )
     } else if lower.contains("address already in use") {
         format!(
@@ -136,7 +187,7 @@ fn enhance_startup_error(raw: &str) -> String {
     }
 }
 
-/// Stops the running embedded ShadowQUIC instance cleanly.
+/// Stops the running embedded ShadowQUIC instance cleanly, removing any installed TUN routes first.
 pub fn stop_embedded_core() -> Result<(), String> {
     let session = EMBEDDED_CORE
         .lock()
@@ -146,9 +197,14 @@ pub fn stop_embedded_core() -> Result<(), String> {
         runtime,
         stop_tx,
         mut task,
+        tun_routes,
         ..
     }) = session
     {
+        // Tear down OS routes before stopping the TUN device so host routing recovers immediately.
+        if let Some(routes) = tun_routes {
+            routes.teardown();
+        }
         let _ = stop_tx.send(());
         runtime.block_on(async {
             if tokio::time::timeout(Duration::from_secs(3), &mut task)
@@ -174,6 +230,9 @@ pub fn check_embedded_health() -> Result<Option<RunningCoreInfo>, String> {
         return Ok(Some(session.info.clone()));
     }
     if let Some(finished) = guard.take() {
+        if let Some(routes) = finished.tun_routes {
+            routes.teardown();
+        }
         let res = finished.runtime.block_on(finished.task);
         finished
             .runtime

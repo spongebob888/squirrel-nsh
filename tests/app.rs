@@ -1,16 +1,21 @@
 use std::net::TcpListener;
 
 use nsh_core::geometry::{px, size};
+use nsh_core::prelude::*;
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use squirrel_nsh::{
+    THEME_JSON,
     api::{
         add_custom_database_rule, fetch_custom_database_rules, poll_runtime_snapshot,
         remove_custom_database_rule, select_outbound_member,
     },
-    app_root,
+    app_root, app_shell_with_init,
     engine::{start_embedded_core, stop_embedded_core},
-    models::{ProfileIndex, ProfileMeta},
+    models::{
+        ConnectionItem, EnginePhase, OutboundQuality, OutboundRuntime, ProbeResult, ProfileIndex,
+        ProfileMeta, QuicConnStats, QuicDirectionStats, RuntimeSnapshot,
+    },
     profiles::ProfileStorage,
 };
 
@@ -157,6 +162,7 @@ log-level: "info"
             backend_mode: None,
             external_api_url: None,
             appearance: None,
+            tun_auto_route: None,
         })
         .unwrap();
 
@@ -281,6 +287,7 @@ log-level: "info"
             backend_mode: None,
             external_api_url: None,
             appearance: None,
+            tun_auto_route: None,
         })
         .unwrap();
 
@@ -334,4 +341,224 @@ log-level: "info"
     .unwrap();
     app.press("label:Reload File").unwrap();
     app.wait_for("-- updated externally").unwrap();
+}
+
+#[test]
+fn tun_profile_displays_routing_summary_and_settings_toggle() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = EngineConfig::new(app_root());
+    cfg.viewport = size(px(1160.0), px(760.0));
+    cfg.data_dir = Some(dir.path().to_path_buf());
+
+    let mut app = Headless::start(cfg).expect("start headless NSH engine");
+    app.wait_for("Squirrel").unwrap();
+
+    // Switch to the seeded TUN + FakeIP profile
+    app.press("Profiles").unwrap();
+    app.wait_for("Proxy (TUN + FakeIP)").unwrap();
+    app.press("Proxy (TUN + FakeIP)").unwrap();
+    app.wait_for("VALID").unwrap();
+
+    // Activity page shows TUN inbound with AUTO-ROUTE badge & routing table metadata
+    app.press("Activity").unwrap();
+    app.wait_for("tun-in").unwrap();
+    app.wait_for("AUTO-ROUTE").unwrap();
+    app.wait_for("sq-tun0 · 172.19.0.1/30 · table 5351 · mark 0x5351")
+        .unwrap();
+
+    // Tools page exposes the TUN Route toggle (`Auto` / `Off`)
+    app.press("Tools").unwrap();
+    app.wait_for("TUN Route").unwrap();
+    app.press("Off").unwrap();
+
+    // Back on Activity, TUN inbound now shows MANUAL
+    app.press("Activity").unwrap();
+    app.wait_for("MANUAL").unwrap();
+}
+
+#[component]
+fn HoverStatsTestApp() -> impl IntoElement {
+    nsh_core::element::desktop::window()
+        .id("main")
+        .title("Squirrel — Hover Stats Test".to_owned())
+        .default_size(size(px(1160.0), px(760.0)))
+        .content(|| {
+            app_shell_with_init(None, |store| {
+                store.phase.set(EnginePhase::Running);
+                store.snapshot.set(RuntimeSnapshot {
+                    connected: true,
+                    outbounds: vec![
+                        OutboundRuntime {
+                            tag: "hk-sq".to_owned(),
+                            selector: None,
+                            quality: Some(OutboundQuality {
+                                sq_conn_stats: Some(QuicConnStats {
+                                    uplink: Some(QuicDirectionStats {
+                                        lost_packets: 2,
+                                        sent_packets: 1000,
+                                        rtt: 24.5,
+                                        current_mtu: 1360,
+                                    }),
+                                    downlink: Some(QuicDirectionStats {
+                                        lost_packets: 1,
+                                        sent_packets: 2000,
+                                        rtt: 26.2,
+                                        current_mtu: 1360,
+                                    }),
+                                    sample_age_ms: Some(150),
+                                    duration_ms: Some(90_000),
+                                }),
+                                probe: Some(ProbeResult {
+                                    url: Some("http://cp.cloudflare.com/generate_204".to_owned()),
+                                    status: "ok".to_owned(),
+                                    latency_ms: Some(31),
+                                    measured_at: None,
+                                    error: None,
+                                }),
+                            }),
+                        },
+                        OutboundRuntime {
+                            tag: "us-sunny".to_owned(),
+                            selector: None,
+                            quality: Some(OutboundQuality {
+                                sq_conn_stats: Some(QuicConnStats {
+                                    uplink: Some(QuicDirectionStats {
+                                        lost_packets: 5,
+                                        sent_packets: 500,
+                                        rtt: 148.0,
+                                        current_mtu: 1280,
+                                    }),
+                                    downlink: Some(QuicDirectionStats {
+                                        lost_packets: 4,
+                                        sent_packets: 800,
+                                        rtt: 152.0,
+                                        current_mtu: 1280,
+                                    }),
+                                    sample_age_ms: Some(420),
+                                    duration_ms: Some(300_000),
+                                }),
+                                probe: Some(ProbeResult {
+                                    url: Some("http://cp.cloudflare.com/generate_204".to_owned()),
+                                    status: "ok".to_owned(),
+                                    latency_ms: Some(165),
+                                    measured_at: None,
+                                    error: None,
+                                }),
+                            }),
+                        },
+                    ],
+                    connections: vec![
+                        ConnectionItem {
+                            id: serde_json::json!("c1"),
+                            protocol: "tcp".to_owned(),
+                            inbound: Some("mixed-in".to_owned()),
+                            outbound: Some("hk-sq".to_owned()),
+                            upload_bytes: Some(2048),
+                            download_bytes: Some(8192),
+                            ..ConnectionItem::default()
+                        },
+                        ConnectionItem {
+                            id: serde_json::json!("c2"),
+                            protocol: "udp".to_owned(),
+                            inbound: Some("mixed-in".to_owned()),
+                            outbound: Some("us-sunny".to_owned()),
+                            upload_bytes: Some(1024),
+                            download_bytes: Some(4096),
+                            ..ConnectionItem::default()
+                        },
+                    ],
+                    ..RuntimeSnapshot::default()
+                });
+            })
+        })
+}
+
+#[test]
+fn hovering_shadowquic_and_sunnyquic_outbounds_shows_live_stats() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let yaml = r#"inbounds:
+  - type: mixed
+    tag: mixed-in
+    bind-addr: "127.0.0.1:1089"
+
+outbounds:
+  - tag: select
+    type: selector
+    outbounds:
+      - hk-sq
+      - us-sunny
+      - direct
+    selected: hk-sq
+  - tag: hk-sq
+    type: shadowquic
+    addr: "203.0.113.10:443"
+    username: "user"
+    password: "secret"
+    server-name: "cdn.shopify.com"
+    zero-rtt: true
+    congestion-control: bbr
+  - tag: us-sunny
+    type: sunnyquic
+    addr: "198.51.100.20:443"
+    username: "user"
+    password: "secret"
+    server-name: "edge.microsoft.com"
+    zero-rtt: true
+    congestion-control: cubic
+  - tag: direct
+    type: direct
+
+log-level: "info"
+"#;
+
+    let storage = ProfileStorage::new(dir.path().to_path_buf());
+    storage.write_yaml("p1", yaml).unwrap();
+    storage
+        .save_index(&ProfileIndex {
+            selected_id: "p1".to_owned(),
+            profiles: vec![ProfileMeta {
+                id: "p1".to_owned(),
+                name: "QUIC Hover Test".to_owned(),
+                source_url: String::new(),
+            }],
+            next_id: 2,
+            probe_url: None,
+            backend_mode: None,
+            external_api_url: None,
+            appearance: None,
+            tun_auto_route: None,
+        })
+        .unwrap();
+
+    let tokens = nsh_base::tokens_of(Some(THEME_JSON)).expect("valid theme.json");
+    let root = nsh_engine::Root::of::<HoverStatsTestApp>()
+        .app_id("dev.squirrel.nsh.hover_test")
+        .tokens(tokens);
+    let mut cfg = EngineConfig::new(root);
+    cfg.viewport = size(px(1160.0), px(760.0));
+    cfg.data_dir = Some(dir.path().to_path_buf());
+    cfg.environment.os = nsh_core::platform::Os::Linux;
+
+    let mut app = Headless::start(cfg).expect("start headless NSH engine");
+    app.wait_for("hk-sq").unwrap();
+    app.wait_for("us-sunny").unwrap();
+
+    // Hover shadowquic outbound on Activity page
+    app.hover("id:activity-outbound-hk-sq").unwrap();
+    app.wait_for("CONNECTED").unwrap();
+    app.wait_for("Uplink").unwrap();
+    app.wait_for("Downlink").unwrap();
+    app.wait_for("24.5 ms · 0.20% · MTU 1360").unwrap();
+    app.wait_for("26.2 ms · 0.05% · MTU 1360").unwrap();
+    app.wait_for("Uptime 1m 30s · Sampled 150 ms ago").unwrap();
+    app.wait_for("31 ms").unwrap();
+
+    // Navigate to Policy page and hover sunnyquic outbound card
+    app.press("Policy").unwrap();
+    app.wait_for("us-sunny").unwrap();
+    app.hover("id:policy-outbound-us-sunny").unwrap();
+    app.wait_for("CONNECTED").unwrap();
+    app.wait_for("148 ms · 1.00% · MTU 1280").unwrap();
+    app.wait_for("152 ms · 0.50% · MTU 1280").unwrap();
+    app.wait_for("Uptime 5m 00s · Sampled 420 ms ago").unwrap();
 }

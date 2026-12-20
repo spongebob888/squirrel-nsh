@@ -14,5 +14,7 @@ fn main() {
             ..AppOptions::default()
         };
         run_app(AppSource::Rust(squirrel_nsh::app_root()), options);
+        // Ensure embedded ShadowQUIC and any installed Linux TUN policy routes are torn down on exit.
+        let _ = squirrel_nsh::engine::stop_embedded_core();
     }
 }

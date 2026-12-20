@@ -4360,7 +4360,7 @@ dependencies = [
 
 [[package]]
 name = "shadowquic"
-version = "0.4.16"
+version = "0.4.14"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -4389,7 +4389,6 @@ dependencies = [
  "quinn-jls",
  "quinn-proto-jls",
  "rand 0.10.5",
- "rand_pcg",
  "rcgen",
  "redb",
  "regex",
@@ -4425,7 +4424,7 @@ dependencies = [
 
 [[package]]
 name = "shadowquic-macros"
-version = "0.4.16"
+version = "0.4.14"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4581,6 +4580,11 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "ipnet",
+ "libc",
+ "netlink-packet-core",
+ "netlink-packet-route 0.33.0",
+ "netlink-sys",
  "nsh-base",
  "nsh-core",
  "nsh-engine",

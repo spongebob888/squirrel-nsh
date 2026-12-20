@@ -242,10 +242,23 @@ pub fn surge_sidebar() -> impl IntoElement {
                             .truncate()
                             .text_color(move || theme().muted_foreground),
                         )
-                        .child(when(
-                            move || store.parsed_summary.get().has_tun,
-                            move || pill_badge(SharedString::from("TUN"), BadgeTone::Primary),
-                        )),
+                        .child(dynamic(move || {
+                            if !store.parsed_summary.get().has_tun {
+                                return None;
+                            }
+                            let routed = store
+                                .active_tun_routing
+                                .get()
+                                .is_some_and(|t| t.active);
+                            Some(pill_badge(
+                                SharedString::from("TUN"),
+                                if routed {
+                                    BadgeTone::Success
+                                } else {
+                                    BadgeTone::Primary
+                                },
+                            ))
+                        })),
                 ),
         )
         // 5. Scrollable Categorized Navigation

@@ -1,6 +1,8 @@
 use nsh_core::prelude::SharedString;
 use serde::{Deserialize, Serialize};
 
+use crate::tun_route::TunRoutingSummary;
+
 /// Primary Surge-style sidebar navigation destinations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NavTab {
@@ -155,6 +157,8 @@ pub struct ProfileIndex {
     pub external_api_url: Option<String>,
     #[serde(default)]
     pub appearance: Option<AppearanceMode>,
+    #[serde(default)]
+    pub tun_auto_route: Option<bool>,
 }
 
 fn default_next_id() -> u32 {
@@ -177,6 +181,7 @@ pub struct ParsedProfileSummary {
     pub rest_api_addr: Option<String>,
     pub rest_api_secret: String,
     pub has_tun: bool,
+    pub tun_routing: Option<TunRoutingSummary>,
     pub log_level: String,
 }
 
@@ -303,7 +308,7 @@ pub struct QuicDirectionStats {
     #[serde(default)]
     pub sent_packets: u64,
     #[serde(default)]
-    pub rtt: u64,
+    pub rtt: f64,
     #[serde(default)]
     pub current_mtu: u64,
 }
@@ -318,6 +323,51 @@ impl QuicDirectionStats {
     }
 }
 
+/// Returns true for ShadowQUIC and SunnyQUIC outbounds that expose `sq_conn_stats`.
+pub fn is_quic_outbound_kind(kind: &str) -> bool {
+    matches!(kind, "shadowquic" | "sunnyquic")
+}
+
+/// Human-readable RTT formatter (`24.3 ms`, `142 ms`, `—`).
+pub fn format_rtt_ms(rtt: f64) -> String {
+    if !rtt.is_finite() || rtt < 0.0 {
+        return "—".to_owned();
+    }
+    if rtt < 100.0 {
+        format!("{rtt:.1} ms")
+    } else {
+        format!("{rtt:.0} ms")
+    }
+}
+
+fn deserialize_probe_error<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let Some(v) = val else {
+        return Ok(None);
+    };
+    match v {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::String(s) => Ok((!s.trim().is_empty()).then_some(s)),
+        serde_json::Value::Object(map) => {
+            let msg = map
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_owned);
+            let code = map
+                .get("code")
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_owned);
+            Ok(msg.or(code))
+        }
+        other => Ok(Some(other.to_string())),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
 pub struct ProbeResult {
     #[serde(default)]
@@ -328,7 +378,7 @@ pub struct ProbeResult {
     pub latency_ms: Option<u64>,
     #[serde(default)]
     pub measured_at: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_probe_error")]
     pub error: Option<String>,
 }
 
@@ -542,5 +592,44 @@ pub fn format_duration_ms(ms: u64) -> String {
         let hours = ms / 3_600_000;
         let mins = (ms % 3_600_000) / 60_000;
         format!("{hours}h {mins:02}m")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_shadowquic_float_rtt_and_structured_probe_error() {
+        let raw = r#"{
+            "tag": "hk-sq",
+            "quality": {
+                "sq_conn_stats": {
+                    "uplink": { "lost_packets": 3, "sent_packets": 1500, "rtt": 24.35, "current_mtu": 1360 },
+                    "downlink": { "lost_packets": 1, "sent_packets": 2000, "rtt": 25.1, "current_mtu": 1360 },
+                    "sample_age_ms": 180,
+                    "duration_ms": 62000
+                },
+                "probe": {
+                    "url": "http://cp.cloudflare.com/generate_204",
+                    "status": "timeout",
+                    "latency_ms": null,
+                    "measured_at": "2026-12-20T10:00:00Z",
+                    "error": { "code": "probe_timeout", "message": "outbound probe timed out" }
+                }
+            }
+        }"#;
+        let rt: OutboundRuntime = serde_json::from_str(raw).expect("parse outbound runtime");
+        assert_eq!(rt.tag, "hk-sq");
+        let q = rt.quality.expect("quality");
+        let sq = q.sq_conn_stats.expect("sq_conn_stats");
+        let up = sq.uplink.expect("uplink");
+        assert!((up.rtt - 24.35).abs() < 1e-6);
+        assert!((up.loss_percent() - 0.2).abs() < 1e-6);
+        assert_eq!(format_rtt_ms(up.rtt), "24.4 ms");
+        assert_eq!(format_rtt_ms(142.6), "143 ms");
+        let probe = q.probe.expect("probe");
+        assert_eq!(probe.status, "timeout");
+        assert_eq!(probe.error.as_deref(), Some("outbound probe timed out"));
     }
 }
