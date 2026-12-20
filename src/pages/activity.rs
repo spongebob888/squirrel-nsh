@@ -393,14 +393,23 @@ pub fn activity_page() -> impl IntoElement {
                                                     .filter(|c| c.inbound_tag == ib.tag)
                                                 {
                                                     if auto_route && cfg.enabled {
-                                                        (
-                                                            Some(("AUTO-ROUTE", BadgeTone::Neutral)),
+                                                        let preview = if cfg!(target_os = "windows")
+                                                        {
+                                                            format!(
+                                                                "{} · Wintun auto-route",
+                                                                ib.bind_or_detail
+                                                            )
+                                                        } else {
                                                             format!(
                                                                 "{} · table {} · mark {:#x}",
                                                                 ib.bind_or_detail,
                                                                 cfg.table,
                                                                 cfg.fw_mark
-                                                            ),
+                                                            )
+                                                        };
+                                                        (
+                                                            Some(("AUTO-ROUTE", BadgeTone::Neutral)),
+                                                            preview,
                                                         )
                                                     } else {
                                                         (

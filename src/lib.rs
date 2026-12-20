@@ -7,6 +7,7 @@ pub mod profiles;
 pub mod store;
 pub mod tun_route;
 pub mod ui;
+pub mod wintun_bundle;
 
 use std::path::PathBuf;
 
@@ -38,6 +39,18 @@ fn native(registry: &mut Registry) {
 /// and mounts directly on mobile, web, TUI, and headless test surfaces).
 #[component]
 pub fn App() -> impl IntoElement {
+    // Ensure embedded ShadowQUIC and installed OS TUN routes are torn down when the
+    // desktop window closes (important on Windows where `nsh_platform_windows::run_app`
+    // terminates via `std::process::exit` right after stopping the NSH engine).
+    cleanup(|| {
+        let _ = std::thread::Builder::new()
+            .name("squirrel-exit-cleanup".to_owned())
+            .spawn(|| {
+                let _ = crate::engine::stop_embedded_core();
+            })
+            .and_then(|handle| handle.join().map_err(|_| std::io::Error::other("join")));
+    });
+
     window()
         .id("main")
         .title("Squirrel — ShadowQUIC".to_owned())

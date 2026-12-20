@@ -246,6 +246,27 @@ impl ProfileStorage {
         if let Some(dir) = nsh_core::data_dir() {
             return dir;
         }
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(local_app_data) = std::env::var("LOCALAPPDATA")
+                && !local_app_data.is_empty()
+            {
+                return PathBuf::from(local_app_data).join("dev.squirrel.nsh");
+            }
+            if let Ok(app_data) = std::env::var("APPDATA")
+                && !app_data.is_empty()
+            {
+                return PathBuf::from(app_data).join("dev.squirrel.nsh");
+            }
+            if let Ok(profile) = std::env::var("USERPROFILE")
+                && !profile.is_empty()
+            {
+                return PathBuf::from(profile)
+                    .join("AppData")
+                    .join("Local")
+                    .join("dev.squirrel.nsh");
+            }
+        }
         if let Ok(xdg) = std::env::var("XDG_DATA_HOME")
             && !xdg.is_empty()
         {

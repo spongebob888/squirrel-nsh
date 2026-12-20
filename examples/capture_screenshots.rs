@@ -1,5 +1,12 @@
 //! Captures native GTK 4 screenshots of every Surge screen in Squirrel NSH (Light & Dark).
 
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    eprintln!("capture_screenshots currently supports Linux (GTK 4) only.");
+}
+
+#[cfg(target_os = "linux")]
+mod linux_capture {
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -539,7 +546,7 @@ fn capture_gtk_window_png(window: &gtk::ApplicationWindow) -> Result<Vec<u8>, St
     Ok(texture.save_to_png_bytes().to_vec())
 }
 
-fn main() {
+pub fn run() {
     let out_dir = PathBuf::from(
         std::env::args()
             .nth(1)
@@ -638,4 +645,10 @@ fn main() {
     });
 
     app.run_with_args::<&str>(&[]);
+}
+}
+
+#[cfg(target_os = "linux")]
+fn main() {
+    linux_capture::run();
 }

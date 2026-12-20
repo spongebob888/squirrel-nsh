@@ -64,6 +64,35 @@ nsh-platform-linux = { version = "0.10.0", default-features = false, features = 
     "websocket",
 ] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+nsh-platform-windows = { version = "0.10.0", default-features = false, features = [
+    "editor",
+    "highlight",
+    "plot",
+    "svg",
+    "net",
+    "websocket",
+] }
+# Compile LuaJIT from source on Windows instead of requiring a system luajit package.
+shadowquic = { path = "../shadowquic/shadowquic", default-features = false, features = [
+    "plugin-vendored",
+] }
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+] }
+
+# Embed the official Wintun 0.14.1 DLL directly into MSVC executables via tun-rs's
+# in-memory loader (GNU Windows builds embed vendor/wintun-0.14.1/*.dll in src/wintun_bundle.rs).
+[target.'cfg(all(target_os = "windows", any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"), target_env = "msvc"))'.dependencies]
+tun-rs = { version = "2.8.21", default-features = false, features = ["wintun-embed"] }
+
 [dev-dependencies]
 nsh-testing = { version = "0.10.0", default-features = false }
 tempfile = "3"

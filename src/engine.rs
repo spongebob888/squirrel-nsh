@@ -77,6 +77,15 @@ pub fn start_embedded_core_with_options(
     let api_endpoint = prepared.api_endpoint;
     let tun_plan = prepared.tun_plan;
 
+    let has_tun_inbound = cfg
+        .inbounds
+        .iter()
+        .any(|ib| matches!(ib, shadowquic::config::InboundCfg::Tun(_)));
+    if has_tun_inbound {
+        crate::wintun_bundle::ensure_wintun_ready(private_root)
+            .map_err(|err| enhance_startup_error(&err))?;
+    }
+
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .thread_name("shadowquic-core")
@@ -166,7 +175,23 @@ pub fn start_embedded_core_with_options(
 
 fn enhance_startup_error(raw: &str) -> String {
     let lower = raw.to_lowercase();
-    if (lower.contains("operation not permitted") || lower.contains("permission denied"))
+    if cfg!(target_os = "windows")
+        && (lower.contains("access is denied")
+            || lower.contains("error_access_denied")
+            || lower.contains("os error 5")
+            || lower.contains("privilege")
+            || lower.contains("wintun"))
+        && (lower.contains("tun")
+            || lower.contains("wintun")
+            || lower.contains("route")
+            || lower.contains("ipforward")
+            || lower.contains("ipinterface")
+            || lower.contains("adapter"))
+    {
+        format!(
+            "{raw} — Windows Wintun & TUN routing require Administrator privileges (right-click Squirrel and choose 'Run as administrator'), or disable TUN Route in Tools / switch to a Mixed/SOCKS profile."
+        )
+    } else if (lower.contains("operation not permitted") || lower.contains("permission denied"))
         && (lower.contains("tun")
             || lower.contains("net_admin")
             || lower.contains("ioctl")
@@ -178,7 +203,9 @@ fn enhance_startup_error(raw: &str) -> String {
         format!(
             "{raw} — Linux TUN & policy routing require CAP_NET_ADMIN (run with sudo or `sudo setcap cap_net_admin+ep <binary>`), or disable TUN Route in Tools / switch to a Mixed/SOCKS profile."
         )
-    } else if lower.contains("address already in use") {
+    } else if lower.contains("address already in use")
+        || lower.contains("only one usage of each socket address")
+    {
         format!(
             "{raw} — A configured inbound or REST API port (e.g. 1089 or 9090) is already bound by another process."
         )

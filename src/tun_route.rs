@@ -2,23 +2,29 @@
 //!
 //! ShadowQUIC's `tun` inbound creates and configures the layer-3 TUN adapter
 //! (addresses & MTU) but intentionally leaves OS routing to the host client.
-//! On Linux, this module configures kernel policy routing directly over
-//! `NETLINK_ROUTE` (no external `ip` binary required):
 //!
-//! - Routing table `table` (default `5351`): `default dev <tun>` (IPv4 & optional IPv6)
-//! - `pref 9000`: `fwmark <mark> lookup main` for every ShadowQUIC outbound mark (loop prevention)
-//! - `pref 9005`: optional `ipproto udp/tcp dport 53 lookup <table>` (intercepts LAN/upstream DNS)
-//! - `pref 9006`: optional `to <fake-ip-cidr> lookup <table>`
-//! - `pref 9008`: `to <excluded-cidr> lookup main` (multicast/broadcast + custom exclusions)
-//! - `pref 9010`: `lookup main suppress_prefixlength 0` (keeps local/LAN/VPN subnets reachable)
-//! - `pref 9020`: `lookup <table>` (full tunnel) or scoped `to <include-cidr> lookup <table>`
+//! - **Linux**: configures kernel policy routing directly over `NETLINK_ROUTE`
+//!   (no external `ip` binary required):
+//!   - Routing table `table` (default `5351`): `default dev <tun>` (IPv4 & optional IPv6)
+//!   - `pref 9000`: `fwmark <mark> lookup main` for every ShadowQUIC outbound mark (loop prevention)
+//!   - `pref 9005`: optional `ipproto udp/tcp dport 53 lookup <table>` (intercepts LAN/upstream DNS)
+//!   - `pref 9006`: optional `to <fake-ip-cidr> lookup <table>`
+//!   - `pref 9008`: `to <excluded-cidr> lookup main` (multicast/broadcast + custom exclusions)
+//!   - `pref 9010`: `lookup main suppress_prefixlength 0` (keeps local/LAN/VPN subnets reachable)
+//!   - `pref 9020`: `lookup <table>` (full tunnel) or scoped `to <include-cidr> lookup <table>`
 //!
-//! Every installed rule, route, and `rp_filter` adjustment is rolled back on
-//! error, clean stop, core crash, or `Drop`.
+//! - **Windows**: configures the Wintun adapter's IP routing table and DNS directly via
+//!   the Win32 IP Helper API (`CreateIpForwardEntry2` / `SetIpInterfaceEntry` /
+//!   `SetInterfaceDnsSettings`) and binds ShadowQUIC outbounds to the primary physical
+//!   network interface (`bind-interface` -> `IP_UNICAST_IF` / `IPV6_UNICAST_IF`) to
+//!   prevent routing loops without touching physical adapter DNS settings.
+//!
+//! Every installed rule, route, interface metric, DNS override, and `rp_filter` adjustment
+//! is rolled back on error, clean stop, core crash, or `Drop`.
 
 use std::{
     collections::BTreeSet,
-    net::IpAddr,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     sync::{Arc, Mutex},
 };
 
@@ -142,6 +148,7 @@ pub struct TunRoutingStatus {
     pub device: String,
     pub table: u32,
     pub fw_mark: u32,
+    pub bind_interface: Option<String>,
     pub ipv4_active: bool,
     pub ipv6_active: bool,
     pub intercept_dns: bool,
@@ -159,10 +166,18 @@ impl TunRoutingStatus {
             (false, false) => "none",
         };
         let scope = if self.full_tunnel { "full" } else { "scoped" };
-        format!(
-            "{} · table {} · mark {:#x} · {} · {}",
-            self.device, self.table, self.fw_mark, stack, scope
-        )
+        if cfg!(target_os = "windows") {
+            if let Some(ref iface) = self.bind_interface {
+                format!("{} · via {} · {} · {}", self.device, iface, stack, scope)
+            } else {
+                format!("{} · {} · {}", self.device, stack, scope)
+            }
+        } else {
+            format!(
+                "{} · table {} · mark {:#x} · {} · {}",
+                self.device, self.table, self.fw_mark, stack, scope
+            )
+        }
     }
 }
 
@@ -171,9 +186,12 @@ impl TunRoutingStatus {
 pub struct TunRoutingPlan {
     pub inbound_tag: String,
     pub device: String,
+    pub tun_ipv4: Ipv4Net,
+    pub tun_ipv6: Option<Ipv6Net>,
     pub table: u32,
     pub fw_mark: u32,
     pub bypass_fw_marks: Vec<u32>,
+    pub bind_interface: Option<String>,
     pub ipv4_enabled: bool,
     pub ipv6_enabled: bool,
     pub intercept_dns: bool,
@@ -182,8 +200,43 @@ pub struct TunRoutingPlan {
     pub fake_ip_v6: Option<Ipv6Net>,
     pub exclude_v4: Vec<Ipv4Net>,
     pub exclude_v6: Vec<Ipv6Net>,
+    pub user_exclude_v4: Vec<Ipv4Net>,
+    pub user_exclude_v6: Vec<Ipv6Net>,
     pub include_v4: Vec<Ipv4Net>,
     pub include_v6: Vec<Ipv6Net>,
+}
+
+/// Computes a valid peer IPv4 address inside the TUN interface subnet so OS DNS
+/// queries targeting this address traverse the TUN adapter instead of loopback.
+pub fn tun_dns_peer_v4(net: Ipv4Net) -> Ipv4Addr {
+    if net.prefix_len() >= 32 {
+        return Ipv4Addr::new(1, 1, 1, 1);
+    }
+    net.hosts()
+        .find(|&ip| ip != net.addr())
+        .unwrap_or(Ipv4Addr::new(1, 1, 1, 1))
+}
+
+/// Computes a valid peer IPv6 address inside the TUN interface subnet so OS DNS
+/// queries targeting this address traverse the TUN adapter instead of loopback.
+pub fn tun_dns_peer_v6(net: Ipv6Net) -> Ipv6Addr {
+    if net.prefix_len() >= 128 {
+        return "2606:4700:4700::1111".parse().unwrap();
+    }
+    let network = u128::from(net.network());
+    let local = u128::from(net.addr());
+    let candidates = [
+        local ^ 1,
+        network.saturating_add(2),
+        network.saturating_add(1),
+    ];
+    for cand in candidates {
+        let ip = Ipv6Addr::from(cand);
+        if ip != net.addr() && ip != net.network() && net.contains(&ip) {
+            return ip;
+        }
+    }
+    "2606:4700:4700::1111".parse().unwrap()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -508,7 +561,7 @@ pub fn apply_tun_routing_to_doc(
     }
 
     // Locate the first `type: tun` inbound and ensure it has a deterministic interface name.
-    let mut tun_info: Option<(String, String, bool)> = None;
+    let mut tun_info: Option<(String, String, Ipv4Net, Option<Ipv6Net>)> = None;
     let mut tun_counter = 0usize;
 
     let mut visit_inbound = |item: &mut Value| {
@@ -539,8 +592,17 @@ pub fn apply_tun_routing_to_doc(
                 .and_then(Value::as_str)
                 .unwrap_or("inbound")
                 .to_owned();
-            let ipv6_enabled = !matches!(obj.get("ipv6"), Some(Value::Null));
-            tun_info = Some((tag, name, ipv6_enabled));
+            let tun_ipv4 = obj
+                .get("ipv4")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse::<Ipv4Net>().ok())
+                .unwrap_or_else(|| "172.19.0.1/30".parse().unwrap());
+            let tun_ipv6 = match obj.get("ipv6") {
+                Some(Value::Null) => None,
+                Some(Value::String(s)) => s.parse::<Ipv6Net>().ok(),
+                _ => Some("fdfe:dcba:9876::1/126".parse().unwrap()),
+            };
+            tun_info = Some((tag, name, tun_ipv4, tun_ipv6));
         }
     };
 
@@ -552,13 +614,22 @@ pub fn apply_tun_routing_to_doc(
         visit_inbound(single);
     }
 
-    let Some((inbound_tag, device, ipv6_enabled)) = tun_info else {
+    let Some((inbound_tag, device, tun_ipv4, tun_ipv6)) = tun_info else {
         return Ok(None);
     };
+    let ipv6_enabled = tun_ipv6.is_some();
 
-    // Inject `fw-mark` into all socket-creating outbounds and record every active outbound mark.
+    // On Windows, detect the primary physical network interface before installing TUN routes
+    // so outbound sockets can bind to it (`IP_UNICAST_IF` / `IPV6_UNICAST_IF`) to prevent loops.
+    #[cfg(target_os = "windows")]
+    let detected_bind_interface = platform::detect_default_egress_interface(&device);
+    #[cfg(not(target_os = "windows"))]
+    let detected_bind_interface: Option<String> = None;
+
+    // Inject `fw-mark` (Linux) and `bind-interface` (Windows) into all socket-creating outbounds.
     let mut marks = BTreeSet::new();
     marks.insert(tun_cfg.fw_mark);
+    let mut active_bind_interface = detected_bind_interface.clone();
 
     let mut visit_outbound = |item: &mut Value| {
         let Some(obj) = item.as_object_mut() else {
@@ -575,6 +646,15 @@ pub fn apply_tun_routing_to_doc(
             marks.insert(m);
         } else {
             obj.insert("fw-mark".to_owned(), json!(tun_cfg.fw_mark));
+        }
+        if let Some(existing_iface) = obj.get("bind-interface").and_then(Value::as_str)
+            && !existing_iface.trim().is_empty()
+        {
+            if active_bind_interface.is_none() {
+                active_bind_interface = Some(existing_iface.to_owned());
+            }
+        } else if let Some(ref iface) = detected_bind_interface {
+            obj.insert("bind-interface".to_owned(), json!(iface));
         }
     };
 
@@ -617,6 +697,8 @@ pub fn apply_tun_routing_to_doc(
         "255.255.255.255/32".parse().unwrap(),
     ];
     let mut exclude_v6: Vec<Ipv6Net> = vec!["ff00::/8".parse().unwrap()];
+    let mut user_exclude_v4: Vec<Ipv4Net> = Vec::new();
+    let mut user_exclude_v6: Vec<Ipv6Net> = Vec::new();
 
     for raw in &tun_cfg.exclude_routes {
         match raw
@@ -627,10 +709,16 @@ pub fn apply_tun_routing_to_doc(
                 if !exclude_v4.contains(&net) {
                     exclude_v4.push(net);
                 }
+                if !user_exclude_v4.contains(&net) {
+                    user_exclude_v4.push(net);
+                }
             }
             IpNet::V6(net) => {
                 if !exclude_v6.contains(&net) {
                     exclude_v6.push(net);
+                }
+                if !user_exclude_v6.contains(&net) {
+                    user_exclude_v6.push(net);
                 }
             }
         }
@@ -661,9 +749,12 @@ pub fn apply_tun_routing_to_doc(
     Ok(Some(TunRoutingPlan {
         inbound_tag,
         device,
+        tun_ipv4,
+        tun_ipv6,
         table: tun_cfg.table,
         fw_mark: tun_cfg.fw_mark,
         bypass_fw_marks: marks.into_iter().collect(),
+        bind_interface: active_bind_interface,
         ipv4_enabled: true,
         ipv6_enabled,
         intercept_dns,
@@ -672,6 +763,8 @@ pub fn apply_tun_routing_to_doc(
         fake_ip_v6,
         exclude_v4,
         exclude_v6,
+        user_exclude_v4,
+        user_exclude_v6,
         include_v4,
         include_v6,
     }))
@@ -688,7 +781,8 @@ fn find_first_tun_inbound_ref(doc: &Value) -> Option<&Value> {
     }
 }
 
-/// Checks whether the current process has Linux `CAP_NET_ADMIN` in its effective capability set.
+/// Checks whether the current process has network administration privileges
+/// (`CAP_NET_ADMIN` / root on Linux, or Administrator elevation on Windows).
 pub fn has_net_admin_privilege() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -707,7 +801,11 @@ pub fn has_net_admin_privilege() -> bool {
         }
         false
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        platform::is_elevated_administrator()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         false
     }
@@ -746,7 +844,7 @@ impl TunRouteHandle {
 }
 
 #[cfg(target_os = "linux")]
-mod linux {
+mod platform {
     use std::{
         ffi::CString,
         fs, io,
@@ -914,6 +1012,7 @@ mod linux {
                 device: plan.device.clone(),
                 table: plan.table,
                 fw_mark: plan.fw_mark,
+                bind_interface: None,
                 ipv4_active,
                 ipv6_active,
                 intercept_dns: plan.intercept_dns,
@@ -1375,22 +1474,719 @@ mod linux {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-mod linux {
+#[cfg(target_os = "windows")]
+mod platform {
+    use std::{
+        ffi::c_void,
+        mem,
+        net::{Ipv4Addr, Ipv6Addr},
+        ptr, slice, thread,
+        time::Duration,
+    };
+
+    use ipnet::{Ipv4Net, Ipv6Net};
+    use windows::{
+        Win32::{
+            Foundation::{
+                CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NOT_FOUND,
+                ERROR_OBJECT_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE, WIN32_ERROR,
+            },
+            NetworkManagement::{
+                IpHelper::{
+                    ConvertInterfaceAliasToLuid, ConvertInterfaceLuidToAlias,
+                    ConvertInterfaceLuidToGuid, ConvertInterfaceLuidToIndex, CreateIpForwardEntry2,
+                    DNS_INTERFACE_SETTINGS, DNS_INTERFACE_SETTINGS_VERSION1, DNS_SETTING_IPV6,
+                    DNS_SETTING_NAMESERVER, DeleteIpForwardEntry2, FreeMibTable,
+                    GetIpForwardTable2, GetIpInterfaceEntry, InitializeIpForwardEntry,
+                    InitializeIpInterfaceEntry, MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2,
+                    MIB_IPINTERFACE_ROW, SetIpInterfaceEntry,
+                },
+                Ndis::NET_LUID_LH,
+            },
+            Networking::WinSock::{
+                ADDRESS_FAMILY, AF_INET, AF_INET6, IN_ADDR, IN6_ADDR, SOCKADDR_IN, SOCKADDR_IN6,
+                SOCKADDR_INET,
+            },
+            Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
+            System::{
+                LibraryLoader::{GetModuleHandleW, GetProcAddress},
+                Threading::{GetCurrentProcess, OpenProcessToken},
+            },
+        },
+        core::{GUID, PCSTR, PCWSTR, PWSTR},
+    };
+
+    use super::{
+        AddrFamily, TunRoutingPlan, TunRoutingStatus, tun_dns_peer_v4, tun_dns_peer_v6,
+    };
+
+    const IF_TYPE_SOFTWARE_LOOPBACK: u16 = 24;
+    const TUN_INTERFACE_METRIC: u32 = 1;
+
+    type SetInterfaceDnsSettingsFn =
+        unsafe extern "system" fn(GUID, *const DNS_INTERFACE_SETTINGS) -> WIN32_ERROR;
+
+    pub fn is_elevated_administrator() -> bool {
+        unsafe {
+            let mut token = HANDLE::default();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+                return false;
+            }
+            let mut elevation = TOKEN_ELEVATION::default();
+            let mut ret_len = 0u32;
+            let ok = GetTokenInformation(
+                token,
+                TokenElevation,
+                Some((&mut elevation as *mut TOKEN_ELEVATION).cast::<c_void>()),
+                mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut ret_len,
+            )
+            .is_ok();
+            let _ = CloseHandle(token);
+            ok && elevation.TokenIsElevated != 0
+        }
+    }
+
+    /// Detects the primary physical egress interface alias (e.g. `"Ethernet"`, `"Wi-Fi"`)
+    /// from the lowest-metric non-loopback default route (`0.0.0.0/0`, falling back to `::/0`),
+    /// excluding `exclude_alias` (the TUN device itself).
+    pub fn detect_default_egress_interface(exclude_alias: &str) -> Option<String> {
+        let excluded_luid = alias_to_luid(exclude_alias).ok();
+        let best = find_best_default_route(AF_INET, excluded_luid)
+            .or_else(|| find_best_default_route(AF_INET6, excluded_luid))?;
+        luid_to_alias(&best.luid)
+    }
+
+    #[derive(Clone, Copy)]
+    struct DefaultGateway {
+        luid: NET_LUID_LH,
+        next_hop: SOCKADDR_INET,
+    }
+
+    #[derive(Clone, Copy)]
+    struct SavedInterfaceMetric {
+        family: ADDRESS_FAMILY,
+        luid: NET_LUID_LH,
+        use_automatic_metric: bool,
+        metric: u32,
+    }
+
+    pub struct PlatformRouteGuard {
+        installed_routes: Vec<MIB_IPFORWARD_ROW2>,
+        saved_metrics: Vec<SavedInterfaceMetric>,
+        tun_guid: Option<GUID>,
+        dns_v4_set: bool,
+        dns_v6_set: bool,
+        device: String,
+        cleaned: bool,
+    }
+
+    impl Drop for PlatformRouteGuard {
+        fn drop(&mut self) {
+            self.cleanup();
+        }
+    }
+
+    impl PlatformRouteGuard {
+        pub fn install(plan: &TunRoutingPlan) -> Result<(Self, TunRoutingStatus), String> {
+            let (tun_luid, _tun_ifindex) = wait_for_interface_luid(&plan.device)?;
+            let mut tun_guid = GUID::default();
+            let has_guid =
+                unsafe { ConvertInterfaceLuidToGuid(&tun_luid, &mut tun_guid) } == ERROR_SUCCESS;
+
+            // Discover physical default gateways BEFORE adding TUN routes (for exclude-routes).
+            let phys_v4 = find_best_default_route(AF_INET, Some(tun_luid));
+            let phys_v6 = find_best_default_route(AF_INET6, Some(tun_luid));
+
+            let mut guard = Self {
+                installed_routes: Vec::new(),
+                saved_metrics: Vec::new(),
+                tun_guid: has_guid.then_some(tun_guid),
+                dns_v4_set: false,
+                dns_v6_set: false,
+                device: plan.device.clone(),
+                cleaned: false,
+            };
+
+            let mut warnings: Vec<String> = Vec::new();
+            let mut ipv4_active = false;
+            let mut ipv6_active = false;
+
+            if plan.is_full_tunnel() && plan.bind_interface.is_none() {
+                warnings.push(
+                    "No active physical default interface was detected for outbound bind-interface; ensure outbounds specify bind-interface to avoid TUN routing loops".to_owned(),
+                );
+            }
+
+            // 1. IPv4 routes & interface metric.
+            if plan.has_tun_targets(AddrFamily::V4) {
+                if plan.is_full_tunnel_v4() {
+                    match set_interface_metric(AF_INET, tun_luid, TUN_INTERFACE_METRIC) {
+                        Ok(saved) => guard.saved_metrics.push(saved),
+                        Err(err) => {
+                            guard.cleanup();
+                            return Err(format!(
+                                "Failed setting IPv4 metric on Wintun adapter '{}': {err}",
+                                plan.device
+                            ));
+                        }
+                    }
+                }
+
+                if let Some(fake_v4) = plan.fake_ip_v4 {
+                    let row = build_v4_route(tun_luid, fake_v4, on_link_v4_next_hop(), 0);
+                    match add_forward_entry(&row) {
+                        Ok(true) => guard.installed_routes.push(row),
+                        Ok(false) => {}
+                        Err(err) => {
+                            guard.cleanup();
+                            return Err(format!(
+                                "Failed adding IPv4 Fake-IP route {fake_v4} on '{}': {err}",
+                                plan.device
+                            ));
+                        }
+                    }
+                }
+
+                if plan.is_full_tunnel_v4() {
+                    let default_v4: Ipv4Net = "0.0.0.0/0".parse().unwrap();
+                    let row = build_v4_route(tun_luid, default_v4, on_link_v4_next_hop(), 0);
+                    match add_forward_entry(&row) {
+                        Ok(true) => guard.installed_routes.push(row),
+                        Ok(false) => {}
+                        Err(err) => {
+                            guard.cleanup();
+                            return Err(format!(
+                                "Failed adding IPv4 default route on '{}': {err}",
+                                plan.device
+                            ));
+                        }
+                    }
+
+                    // User-configured exclude-routes bypass TUN via the physical default gateway.
+                    if let Some(gw) = phys_v4 {
+                        for &net in &plan.user_exclude_v4 {
+                            let row = build_v4_route(gw.luid, net, gw.next_hop, 0);
+                            match add_forward_entry(&row) {
+                                Ok(true) => guard.installed_routes.push(row),
+                                Ok(false) => {}
+                                Err(err) => warnings.push(format!(
+                                    "Skipped IPv4 exclude route {net}: {err}"
+                                )),
+                            }
+                        }
+                    } else if !plan.user_exclude_v4.is_empty() {
+                        warnings.push(
+                            "No physical IPv4 gateway found for tun-routing.exclude-routes"
+                                .to_owned(),
+                        );
+                    }
+                } else {
+                    for &net in &plan.include_v4 {
+                        let row = build_v4_route(tun_luid, net, on_link_v4_next_hop(), 0);
+                        match add_forward_entry(&row) {
+                            Ok(true) => guard.installed_routes.push(row),
+                            Ok(false) => {}
+                            Err(err) => {
+                                guard.cleanup();
+                                return Err(format!(
+                                    "Failed adding IPv4 include route {net} on '{}': {err}",
+                                    plan.device
+                                ));
+                            }
+                        }
+                    }
+                }
+                ipv4_active = true;
+            }
+
+            // 2. IPv6 routes & interface metric (best-effort if host lacks IPv6).
+            if plan.has_tun_targets(AddrFamily::V6) {
+                let mut v6_failed: Option<String> = None;
+                let v6_route_start = guard.installed_routes.len();
+                let v6_metric_start = guard.saved_metrics.len();
+
+                if plan.is_full_tunnel_v6() {
+                    match set_interface_metric(AF_INET6, tun_luid, TUN_INTERFACE_METRIC) {
+                        Ok(saved) => guard.saved_metrics.push(saved),
+                        Err(err) => v6_failed = Some(err),
+                    }
+                }
+
+                if v6_failed.is_none()
+                    && let Some(fake_v6) = plan.fake_ip_v6
+                {
+                    let row = build_v6_route(tun_luid, fake_v6, on_link_v6_next_hop(), 0);
+                    match add_forward_entry(&row) {
+                        Ok(true) => guard.installed_routes.push(row),
+                        Ok(false) => {}
+                        Err(err) => v6_failed = Some(err),
+                    }
+                }
+
+                if v6_failed.is_none() {
+                    if plan.is_full_tunnel_v6() {
+                        let default_v6: Ipv6Net = "::/0".parse().unwrap();
+                        let row = build_v6_route(tun_luid, default_v6, on_link_v6_next_hop(), 0);
+                        match add_forward_entry(&row) {
+                            Ok(true) => guard.installed_routes.push(row),
+                            Ok(false) => {}
+                            Err(err) => v6_failed = Some(err),
+                        }
+
+                        if v6_failed.is_none()
+                            && let Some(gw) = phys_v6
+                        {
+                            for &net in &plan.user_exclude_v6 {
+                                let row = build_v6_route(gw.luid, net, gw.next_hop, 0);
+                                match add_forward_entry(&row) {
+                                    Ok(true) => guard.installed_routes.push(row),
+                                    Ok(false) => {}
+                                    Err(err) => warnings.push(format!(
+                                        "Skipped IPv6 exclude route {net}: {err}"
+                                    )),
+                                }
+                            }
+                        }
+                    } else {
+                        for &net in &plan.include_v6 {
+                            let row = build_v6_route(tun_luid, net, on_link_v6_next_hop(), 0);
+                            match add_forward_entry(&row) {
+                                Ok(true) => guard.installed_routes.push(row),
+                                Ok(false) => {}
+                                Err(err) => {
+                                    v6_failed = Some(err);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Some(err) = v6_failed {
+                    // Roll back partial IPv6 changes and proceed with IPv4.
+                    for row in guard.installed_routes.drain(v6_route_start..).rev() {
+                        let _ = delete_forward_entry(&row);
+                    }
+                    for saved in guard.saved_metrics.drain(v6_metric_start..).rev() {
+                        let _ = restore_interface_metric(&saved);
+                    }
+                    warnings.push(format!("IPv6 TUN routing skipped: {err}"));
+                } else {
+                    ipv6_active = true;
+                }
+            }
+
+            // 3. Configure Wintun adapter DNS so Windows DNS queries traverse TUN for interception.
+            if plan.intercept_dns {
+                if let Some(guid) = guard.tun_guid {
+                    if ipv4_active {
+                        let peer_v4 = tun_dns_peer_v4(plan.tun_ipv4);
+                        match set_interface_dns(guid, false, &peer_v4.to_string()) {
+                            Ok(()) => guard.dns_v4_set = true,
+                            Err(err) => warnings.push(format!(
+                                "Skipped Wintun IPv4 DNS assignment ({err})"
+                            )),
+                        }
+                    }
+                    if ipv6_active
+                        && let Some(v6_net) = plan.tun_ipv6
+                    {
+                        let peer_v6 = tun_dns_peer_v6(v6_net);
+                        match set_interface_dns(guid, true, &peer_v6.to_string()) {
+                            Ok(()) => guard.dns_v6_set = true,
+                            Err(err) => warnings.push(format!(
+                                "Skipped Wintun IPv6 DNS assignment ({err})"
+                            )),
+                        }
+                    }
+                } else {
+                    warnings.push(
+                        "Could not resolve Wintun adapter GUID for automatic DNS configuration"
+                            .to_owned(),
+                    );
+                }
+            }
+
+            let warning = if warnings.is_empty() {
+                None
+            } else {
+                Some(warnings.join("; "))
+            };
+
+            let status = TunRoutingStatus {
+                active: ipv4_active || ipv6_active,
+                inbound_tag: plan.inbound_tag.clone(),
+                device: plan.device.clone(),
+                table: plan.table,
+                fw_mark: plan.fw_mark,
+                bind_interface: plan.bind_interface.clone(),
+                ipv4_active,
+                ipv6_active,
+                intercept_dns: plan.intercept_dns,
+                full_tunnel: plan.is_full_tunnel(),
+                rules_installed: guard.installed_routes.len(),
+                warning,
+            };
+
+            tracing::info!(
+                target: "shadowquic::squirrel",
+                device = %status.device,
+                bind_interface = ?status.bind_interface,
+                ipv4 = status.ipv4_active,
+                ipv6 = status.ipv6_active,
+                routes = status.rules_installed,
+                "Installed Windows TUN routes"
+            );
+
+            Ok((guard, status))
+        }
+
+        pub fn cleanup(&mut self) {
+            if self.cleaned {
+                return;
+            }
+            self.cleaned = true;
+
+            if let Some(guid) = self.tun_guid {
+                if self.dns_v4_set {
+                    let _ = set_interface_dns(guid, false, "");
+                    self.dns_v4_set = false;
+                }
+                if self.dns_v6_set {
+                    let _ = set_interface_dns(guid, true, "");
+                    self.dns_v6_set = false;
+                }
+            }
+
+            for row in self.installed_routes.drain(..).rev() {
+                if let Err(err) = delete_forward_entry(&row) {
+                    tracing::warn!(
+                        target: "shadowquic::squirrel",
+                        device = %self.device,
+                        %err,
+                        "Failed removing Windows TUN route during cleanup"
+                    );
+                }
+            }
+
+            for saved in self.saved_metrics.drain(..).rev() {
+                let _ = restore_interface_metric(&saved);
+            }
+
+            tracing::info!(
+                target: "shadowquic::squirrel",
+                device = %self.device,
+                "Cleaned up Windows TUN routes"
+            );
+        }
+    }
+
+    fn alias_to_luid(alias: &str) -> Result<NET_LUID_LH, WIN32_ERROR> {
+        let wide: Vec<u16> = alias.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut luid = NET_LUID_LH::default();
+        let err = unsafe { ConvertInterfaceAliasToLuid(PCWSTR(wide.as_ptr()), &mut luid) };
+        if err == ERROR_SUCCESS {
+            Ok(luid)
+        } else {
+            Err(err)
+        }
+    }
+
+    fn luid_to_alias(luid: &NET_LUID_LH) -> Option<String> {
+        let mut buf = [0u16; 257];
+        let err = unsafe { ConvertInterfaceLuidToAlias(luid, &mut buf) };
+        if err != ERROR_SUCCESS {
+            return None;
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let alias = String::from_utf16_lossy(&buf[..len]);
+        (!alias.trim().is_empty()).then_some(alias)
+    }
+
+    fn wait_for_interface_luid(device: &str) -> Result<(NET_LUID_LH, u32), String> {
+        for attempt in 0..30 {
+            if let Ok(luid) = alias_to_luid(device) {
+                let mut ifindex = 0u32;
+                if unsafe { ConvertInterfaceLuidToIndex(&luid, &mut ifindex) } == ERROR_SUCCESS
+                    && ifindex != 0
+                {
+                    return Ok((luid, ifindex));
+                }
+            }
+            if attempt < 29 {
+                thread::sleep(Duration::from_millis(30));
+            }
+        }
+        Err(format!(
+            "Wintun interface '{device}' was not found in the Windows network stack"
+        ))
+    }
+
+    fn is_loopback_luid(luid: NET_LUID_LH) -> bool {
+        let if_type = (unsafe { luid.Value } >> 48) as u16;
+        if_type == IF_TYPE_SOFTWARE_LOOPBACK
+    }
+
+    fn interface_metric(family: ADDRESS_FAMILY, luid: NET_LUID_LH) -> Option<u32> {
+        let mut row = MIB_IPINTERFACE_ROW::default();
+        unsafe { InitializeIpInterfaceEntry(&mut row) };
+        row.Family = family;
+        row.InterfaceLuid = luid;
+        if unsafe { GetIpInterfaceEntry(&mut row) } == ERROR_SUCCESS {
+            Some(row.Metric)
+        } else {
+            None
+        }
+    }
+
+    fn find_best_default_route(
+        family: ADDRESS_FAMILY,
+        exclude_luid: Option<NET_LUID_LH>,
+    ) -> Option<DefaultGateway> {
+        let mut table_ptr: *mut MIB_IPFORWARD_TABLE2 = ptr::null_mut();
+        let err = unsafe { GetIpForwardTable2(family, &mut table_ptr) };
+        if err != ERROR_SUCCESS || table_ptr.is_null() {
+            return None;
+        }
+
+        let excluded_val = exclude_luid.map(|l| unsafe { l.Value });
+        let mut best: Option<(u64, DefaultGateway)> = None;
+
+        unsafe {
+            let count = (*table_ptr).NumEntries as usize;
+            let entries = slice::from_raw_parts((*table_ptr).Table.as_ptr(), count);
+            for row in entries {
+                if row.DestinationPrefix.PrefixLength != 0 || row.Loopback {
+                    continue;
+                }
+                if is_loopback_luid(row.InterfaceLuid) {
+                    continue;
+                }
+                if excluded_val == Some(row.InterfaceLuid.Value) {
+                    continue;
+                }
+                let if_metric = interface_metric(family, row.InterfaceLuid).unwrap_or(0);
+                let total_metric = u64::from(if_metric).saturating_add(u64::from(row.Metric));
+                if best.is_none_or(|(m, _)| total_metric < m) {
+                    best = Some((
+                        total_metric,
+                        DefaultGateway {
+                            luid: row.InterfaceLuid,
+                            next_hop: row.NextHop,
+                        },
+                    ));
+                }
+            }
+            FreeMibTable(table_ptr.cast());
+        }
+
+        best.map(|(_, gw)| gw)
+    }
+
+    fn set_interface_metric(
+        family: ADDRESS_FAMILY,
+        luid: NET_LUID_LH,
+        metric: u32,
+    ) -> Result<SavedInterfaceMetric, String> {
+        let mut row = MIB_IPINTERFACE_ROW::default();
+        unsafe { InitializeIpInterfaceEntry(&mut row) };
+        row.Family = family;
+        row.InterfaceLuid = luid;
+        let get_err = unsafe { GetIpInterfaceEntry(&mut row) };
+        if get_err != ERROR_SUCCESS {
+            return Err(format_win32_error("GetIpInterfaceEntry", get_err));
+        }
+
+        let saved = SavedInterfaceMetric {
+            family,
+            luid,
+            use_automatic_metric: row.UseAutomaticMetric,
+            metric: row.Metric,
+        };
+
+        row.UseAutomaticMetric = false;
+        row.Metric = metric;
+        // Win32 requires `SitePrefixLength = 0` for IPv4 calls to `SetIpInterfaceEntry`.
+        if family == AF_INET {
+            row.SitePrefixLength = 0;
+        }
+
+        let set_err = unsafe { SetIpInterfaceEntry(&mut row) };
+        if set_err != ERROR_SUCCESS {
+            return Err(format_win32_error("SetIpInterfaceEntry", set_err));
+        }
+        Ok(saved)
+    }
+
+    fn restore_interface_metric(saved: &SavedInterfaceMetric) -> Result<(), String> {
+        let mut row = MIB_IPINTERFACE_ROW::default();
+        unsafe { InitializeIpInterfaceEntry(&mut row) };
+        row.Family = saved.family;
+        row.InterfaceLuid = saved.luid;
+        let get_err = unsafe { GetIpInterfaceEntry(&mut row) };
+        if get_err == ERROR_NOT_FOUND {
+            return Ok(());
+        }
+        if get_err != ERROR_SUCCESS {
+            return Err(format_win32_error("GetIpInterfaceEntry", get_err));
+        }
+        row.UseAutomaticMetric = saved.use_automatic_metric;
+        row.Metric = saved.metric;
+        if saved.family == AF_INET {
+            row.SitePrefixLength = 0;
+        }
+        let set_err = unsafe { SetIpInterfaceEntry(&mut row) };
+        if set_err == ERROR_SUCCESS || set_err == ERROR_NOT_FOUND {
+            Ok(())
+        } else {
+            Err(format_win32_error("SetIpInterfaceEntry", set_err))
+        }
+    }
+
+    fn on_link_v4_next_hop() -> SOCKADDR_INET {
+        sockaddr_v4(Ipv4Addr::UNSPECIFIED)
+    }
+
+    fn on_link_v6_next_hop() -> SOCKADDR_INET {
+        sockaddr_v6(Ipv6Addr::UNSPECIFIED)
+    }
+
+    fn sockaddr_v4(addr: Ipv4Addr) -> SOCKADDR_INET {
+        let mut sin = SOCKADDR_IN::default();
+        sin.sin_family = AF_INET;
+        sin.sin_addr = IN_ADDR {
+            S_un: windows::Win32::Networking::WinSock::IN_ADDR_0 {
+                S_addr: u32::from_ne_bytes(addr.octets()),
+            },
+        };
+        SOCKADDR_INET { Ipv4: sin }
+    }
+
+    fn sockaddr_v6(addr: Ipv6Addr) -> SOCKADDR_INET {
+        let mut sin6 = SOCKADDR_IN6::default();
+        sin6.sin6_family = AF_INET6;
+        sin6.sin6_addr = IN6_ADDR {
+            u: windows::Win32::Networking::WinSock::IN6_ADDR_0 {
+                Byte: addr.octets(),
+            },
+        };
+        SOCKADDR_INET { Ipv6: sin6 }
+    }
+
+    fn build_v4_route(
+        luid: NET_LUID_LH,
+        net: Ipv4Net,
+        next_hop: SOCKADDR_INET,
+        metric: u32,
+    ) -> MIB_IPFORWARD_ROW2 {
+        let mut row = MIB_IPFORWARD_ROW2::default();
+        unsafe { InitializeIpForwardEntry(&mut row) };
+        row.InterfaceLuid = luid;
+        row.DestinationPrefix.Prefix = sockaddr_v4(net.network());
+        row.DestinationPrefix.PrefixLength = net.prefix_len();
+        row.NextHop = next_hop;
+        row.Metric = metric;
+        row
+    }
+
+    fn build_v6_route(
+        luid: NET_LUID_LH,
+        net: Ipv6Net,
+        next_hop: SOCKADDR_INET,
+        metric: u32,
+    ) -> MIB_IPFORWARD_ROW2 {
+        let mut row = MIB_IPFORWARD_ROW2::default();
+        unsafe { InitializeIpForwardEntry(&mut row) };
+        row.InterfaceLuid = luid;
+        row.DestinationPrefix.Prefix = sockaddr_v6(net.network());
+        row.DestinationPrefix.PrefixLength = net.prefix_len();
+        row.NextHop = next_hop;
+        row.Metric = metric;
+        row
+    }
+
+    fn add_forward_entry(row: &MIB_IPFORWARD_ROW2) -> Result<bool, String> {
+        let err = unsafe { CreateIpForwardEntry2(row) };
+        if err == ERROR_SUCCESS {
+            Ok(true)
+        } else if err == ERROR_OBJECT_ALREADY_EXISTS {
+            Ok(false)
+        } else {
+            Err(format_win32_error("CreateIpForwardEntry2", err))
+        }
+    }
+
+    fn delete_forward_entry(row: &MIB_IPFORWARD_ROW2) -> Result<(), String> {
+        let err = unsafe { DeleteIpForwardEntry2(row) };
+        if err == ERROR_SUCCESS
+            || err == ERROR_NOT_FOUND
+            || err == ERROR_INVALID_PARAMETER
+        {
+            Ok(())
+        } else {
+            Err(format_win32_error("DeleteIpForwardEntry2", err))
+        }
+    }
+
+    /// Dynamically resolves `SetInterfaceDnsSettings` from `iphlpapi.dll` (Windows 10 2004+)
+    /// so the binary still starts cleanly on Windows 10 1809/1909.
+    fn set_interface_dns(guid: GUID, ipv6: bool, servers: &str) -> Result<(), String> {
+        let dll_name: Vec<u16> = "iphlpapi.dll\0".encode_utf16().collect();
+        let func: SetInterfaceDnsSettingsFn = unsafe {
+            let module = GetModuleHandleW(PCWSTR(dll_name.as_ptr()))
+                .map_err(|e| format!("iphlpapi.dll not loaded: {e}"))?;
+            let proc = GetProcAddress(module, PCSTR(c"SetInterfaceDnsSettings".as_ptr().cast()))
+                .ok_or_else(|| {
+                    "SetInterfaceDnsSettings unavailable on this Windows build".to_owned()
+                })?;
+            mem::transmute(proc)
+        };
+
+        let mut wide_ns: Vec<u16> = servers.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut flags = u64::from(DNS_SETTING_NAMESERVER);
+        if ipv6 {
+            flags |= u64::from(DNS_SETTING_IPV6);
+        }
+        let settings = DNS_INTERFACE_SETTINGS {
+            Version: DNS_INTERFACE_SETTINGS_VERSION1,
+            Flags: flags,
+            NameServer: PWSTR(wide_ns.as_mut_ptr()),
+            ..Default::default()
+        };
+        let err = unsafe { func(guid, &settings) };
+        if err == ERROR_SUCCESS {
+            Ok(())
+        } else {
+            Err(format_win32_error("SetInterfaceDnsSettings", err))
+        }
+    }
+
+    fn format_win32_error(api: &str, err: WIN32_ERROR) -> String {
+        if err == ERROR_ACCESS_DENIED {
+            format!("{api} failed: Access is denied (ERROR_ACCESS_DENIED)")
+        } else {
+            format!("{api} failed with Win32 error {}", err.0)
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+mod platform {
     use super::{TunRoutingPlan, TunRoutingStatus};
 
     pub struct PlatformRouteGuard;
 
     impl PlatformRouteGuard {
         pub fn install(_plan: &TunRoutingPlan) -> Result<(Self, TunRoutingStatus), String> {
-            Err("Automatic OS TUN routing is currently only implemented on Linux.".to_owned())
+            Err("Automatic OS TUN routing is currently implemented on Linux and Windows.".to_owned())
         }
 
         pub fn cleanup(&mut self) {}
     }
 }
 
-use linux::PlatformRouteGuard;
+use platform::PlatformRouteGuard;
 
 #[cfg(test)]
 mod tests {
@@ -1614,5 +2410,67 @@ tun-routing:
             let res = extract_tun_routing_config(doc.as_object_mut().unwrap());
             assert!(res.is_err(), "expected validation failure for:\n{bad_yaml}");
         }
+    }
+
+    #[test]
+    fn computes_distinct_tun_dns_peer_addresses() {
+        assert_eq!(
+            tun_dns_peer_v4("172.19.0.1/30".parse().unwrap()),
+            Ipv4Addr::new(172, 19, 0, 2)
+        );
+        assert_eq!(
+            tun_dns_peer_v4("172.19.0.2/30".parse().unwrap()),
+            Ipv4Addr::new(172, 19, 0, 1)
+        );
+        assert_eq!(
+            tun_dns_peer_v4("10.0.0.1/32".parse().unwrap()),
+            Ipv4Addr::new(1, 1, 1, 1)
+        );
+        assert_eq!(
+            tun_dns_peer_v6("fdfe:dcba:9876::1/126".parse().unwrap()),
+            "fdfe:dcba:9876::2".parse::<Ipv6Addr>().unwrap()
+        );
+        assert_eq!(
+            tun_dns_peer_v6("fdfe:dcba:9876::2/126".parse().unwrap()),
+            "fdfe:dcba:9876::3".parse::<Ipv6Addr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn preserves_explicit_outbound_bind_interface_and_tracks_user_exclusions() {
+        let yaml = r#"inbounds:
+  - type: tun
+    tag: tun-in
+    ipv4: 172.20.0.1/30
+    ipv6: fdfe:dcba:9876::1/126
+
+outbounds:
+  - tag: direct
+    type: direct
+    bind-interface: "Ethernet"
+
+tun-routing:
+  exclude-routes:
+    - "10.99.0.0/16"
+    - "fd00:1234::/32"
+"#;
+        let mut doc = parse_yaml_value(yaml).unwrap();
+        let root = doc.as_object_mut().unwrap();
+        let tun_cfg = extract_tun_routing_config(root).unwrap();
+        let plan = apply_tun_routing_to_doc(root, &tun_cfg, true)
+            .unwrap()
+            .expect("tun plan");
+
+        assert_eq!(plan.tun_ipv4, "172.20.0.1/30".parse::<Ipv4Net>().unwrap());
+        assert_eq!(
+            plan.tun_ipv6,
+            Some("fdfe:dcba:9876::1/126".parse::<Ipv6Net>().unwrap())
+        );
+        assert_eq!(plan.user_exclude_v4, vec!["10.99.0.0/16".parse::<Ipv4Net>().unwrap()]);
+        assert_eq!(
+            plan.user_exclude_v6,
+            vec!["fd00:1234::/32".parse::<Ipv6Net>().unwrap()]
+        );
+        assert_eq!(root["outbounds"][0]["bind-interface"].as_str(), Some("Ethernet"));
     }
 }

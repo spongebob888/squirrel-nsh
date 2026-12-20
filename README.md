@@ -1,6 +1,6 @@
 # Squirrel NSH
 
-A Surge-inspired native desktop client for **ShadowQUIC**, built in pure Rust with **[Native Shell (NSH)](https://nsh.dev)** (GTK 4 + Pango on Linux, zero WebView / zero JS VM).
+A Surge-inspired native desktop client for **ShadowQUIC**, built in pure Rust with **[Native Shell (NSH)](https://nsh.dev)** (GTK 4 + Pango on Linux, Win32 + Direct2D/DirectWrite on Windows, zero WebView / zero JS VM).
 
 ## Highlights
 
@@ -22,4 +22,23 @@ nix develop --command cargo test
 
 # Launch the native GTK 4 desktop application
 nix develop --command cargo run
+```
+
+## Running & Building (Windows)
+
+Windows builds use `nsh-platform-windows` (Win32, Direct2D, DirectWrite), bundle the official **Wintun 0.14.1** runtime directly inside `squirrel-nsh.exe`, compile LuaJIT from source (`plugin-vendored`), and manage OS TUN routes & DNS automatically via the Win32 IP Helper API:
+
+- **MSVC targets (`x86_64-pc-windows-msvc`, `i686-pc-windows-msvc`, `aarch64-pc-windows-msvc`)**: embeds `wintun.dll` in-memory via `tun-rs/wintun-embed` — no external `wintun.dll` file is required at runtime.
+- **GNU targets (`x86_64-pc-windows-gnu`)**: embeds `vendor/wintun-0.14.1/*.dll` inside the executable and extracts/preloads it automatically into `%LOCALAPPDATA%\dev.squirrel.nsh\bin\wintun.dll` before starting a TUN inbound.
+- **TUN Mode Privileges**: Creating the Wintun adapter and installing OS routes requires running `squirrel-nsh.exe` as Administrator (SOCKS / Mixed profiles work without elevation).
+
+```powershell
+# Run tests
+cargo test
+
+# Build a self-contained native Windows release binary (bundles wintun.dll)
+cargo build --release
+
+# Launch the native Win32/Direct2D desktop application
+cargo run --release
 ```
