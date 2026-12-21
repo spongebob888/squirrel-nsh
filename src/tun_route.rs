@@ -2044,6 +2044,7 @@ mod platform {
                     S_addr: u32::from_ne_bytes(addr.octets()),
                 },
             },
+            ..Default::default()
         };
         SOCKADDR_INET { Ipv4: sin }
     }
@@ -2056,6 +2057,7 @@ mod platform {
                     Byte: addr.octets(),
                 },
             },
+            ..Default::default()
         };
         SOCKADDR_INET { Ipv6: sin6 }
     }
