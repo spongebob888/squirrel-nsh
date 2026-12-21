@@ -7,7 +7,8 @@ use crate::{
     store::{NoticeTone, use_store},
     ui::{
         BadgeTone, BtnVariant, action_btn, icon_btn, icons, mono_family, pill_badge,
-        section_heading_icon, segmented_pills, styled_input, surface_card, token_color,
+        section_heading_icon, segmented_pills, styled_input, surface_card, surge_switch,
+        token_color,
     },
 };
 
@@ -431,6 +432,80 @@ pub fn tools_page() -> impl IntoElement {
                             move || store.tun_auto_route.get(),
                             move |enabled| store.set_tun_auto_route(enabled),
                         ))),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.0))
+                                .child(
+                                    icons::icon(icons::ICON_CONNECTIONS, 14.0)
+                                        .text_color(move || theme().muted_foreground),
+                                )
+                                .child(
+                                    view()
+                                        .flex_col()
+                                        .gap(px(1.5))
+                                        .child(
+                                            text("System Proxy")
+                                                .text_size(px(12.5))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(move || theme().foreground),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                if let Some(sp) = store.active_sys_proxy.get() {
+                                                    if sp.active {
+                                                        return SharedString::from(
+                                                            sp.summary_line(),
+                                                        );
+                                                    }
+                                                    if let Some(warn) = sp.warning {
+                                                        return SharedString::from(warn);
+                                                    }
+                                                }
+                                                let enabled = store.system_proxy_auto.get();
+                                                let target = store
+                                                    .parsed_summary
+                                                    .get()
+                                                    .system_proxy
+                                                    .map(|s| s.endpoint_label());
+                                                match (enabled, target) {
+                                                    (true, Some(ep)) => SharedString::from(
+                                                        format!("Auto on start · {ep}"),
+                                                    ),
+                                                    (true, None) => SharedString::from(
+                                                        "Auto on start (no mixed/socks inbound)",
+                                                    ),
+                                                    (false, Some(ep)) => {
+                                                        SharedString::from(format!("Off · {ep}"))
+                                                    }
+                                                    (false, None) => SharedString::from("Off"),
+                                                }
+                                            })
+                                            .text_size(px(10.5))
+                                            .font_family(mono_family)
+                                            .text_color(move || theme().muted_foreground),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            surge_switch(
+                                move || store.system_proxy_auto.get(),
+                                move || false,
+                                "Toggle System Proxy Auto-Setting",
+                                move || {
+                                    let next = !store.system_proxy_auto.get_untracked();
+                                    store.set_system_proxy_auto(next);
+                                },
+                            )
+                            .test_id("system-proxy-toggle"),
+                        ),
                 )
                 .child(
                     view()

@@ -5,6 +5,7 @@ pub mod models;
 pub mod pages;
 pub mod profiles;
 pub mod store;
+pub mod sys_proxy;
 pub mod tun_route;
 pub mod ui;
 pub mod wintun_bundle;

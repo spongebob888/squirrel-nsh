@@ -234,18 +234,39 @@ pub fn surge_sidebar() -> impl IntoElement {
                             .text_color(move || theme().muted_foreground),
                         )
                         .child(dynamic(move || {
-                            if !store.parsed_summary.get().has_tun {
-                                return None;
+                            let mut badges = Vec::new();
+                            if store.active_sys_proxy.get().is_some_and(|s| s.active) {
+                                badges.push(
+                                    pill_badge(SharedString::from("PROXY"), BadgeTone::Success)
+                                        .into_element(),
+                                );
                             }
-                            let routed = store.active_tun_routing.get().is_some_and(|t| t.active);
-                            Some(pill_badge(
-                                SharedString::from("TUN"),
-                                if routed {
-                                    BadgeTone::Success
-                                } else {
-                                    BadgeTone::Primary
-                                },
-                            ))
+                            if store.parsed_summary.get().has_tun {
+                                let routed =
+                                    store.active_tun_routing.get().is_some_and(|t| t.active);
+                                badges.push(
+                                    pill_badge(
+                                        SharedString::from("TUN"),
+                                        if routed {
+                                            BadgeTone::Success
+                                        } else {
+                                            BadgeTone::Primary
+                                        },
+                                    )
+                                    .into_element(),
+                                );
+                            }
+                            if badges.is_empty() {
+                                None
+                            } else {
+                                Some(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(4.0))
+                                        .children(badges),
+                                )
+                            }
                         })),
                 ),
         )

@@ -12,6 +12,10 @@ use crate::{
         AdminOutboundCandidate, AppearanceMode, BackendMode, DatabaseSummary, DnsSummary,
         InboundSummary, OutboundSummary, ParsedProfileSummary, ProfileIndex, ProfileMeta,
     },
+    sys_proxy::{
+        SystemProxyPlan, build_system_proxy_plan, extract_system_proxy_config,
+        summarize_system_proxy,
+    },
     tun_route::{
         TunRoutingPlan, apply_tun_routing_to_doc, extract_tun_routing_config, summarize_tun_routing,
     },
@@ -362,6 +366,7 @@ impl ProfileStorage {
             external_api_url: Some("http://127.0.0.1:9090".to_owned()),
             appearance: Some(AppearanceMode::System),
             tun_auto_route: Some(true),
+            system_proxy_auto: Some(false),
         };
         let _ = self.save_index(&index);
         index
@@ -426,12 +431,15 @@ pub fn parse_yaml_value(text: &str) -> Result<Value, String> {
     Ok(doc)
 }
 
-/// Validated runtime ShadowQUIC configuration plus optional REST API & TUN routing plans.
+/// Validated runtime ShadowQUIC configuration plus optional REST API, TUN routing,
+/// and OS system-proxy plans.
 #[derive(Debug, Clone)]
 pub struct PreparedRuntimeConfig {
     pub config: Config,
     pub api_endpoint: Option<(String, String)>,
     pub tun_plan: Option<TunRoutingPlan>,
+    pub sys_proxy_plan: Option<SystemProxyPlan>,
+    pub sys_proxy_profile_enabled: bool,
 }
 
 /// Prepares a runtime `shadowquic::config::Config` from YAML without applying TUN routing overrides.
@@ -464,9 +472,13 @@ pub fn prepare_runtime_config_with_tun(
     // Strip Android-only block if user imported a Squirrel Android profile.
     root.remove("android");
 
-    // Extract & validate optional Squirrel-only `tun-routing` block before ShadowQUIC deserialization.
+    // Extract & validate optional Squirrel-only `tun-routing` and `system-proxy` blocks
+    // before ShadowQUIC deserialization.
     let tun_cfg = extract_tun_routing_config(root)?;
     let tun_plan = apply_tun_routing_to_doc(root, &tun_cfg, enable_tun_routing)?;
+    let sys_proxy_cfg = extract_system_proxy_config(root)?;
+    let sys_proxy_profile_enabled = sys_proxy_cfg.enable;
+    let sys_proxy_plan = build_system_proxy_plan(&Value::Object(root.clone()), &sys_proxy_cfg);
 
     if !root.contains_key("restful-api") {
         root.insert(
@@ -519,6 +531,8 @@ pub fn prepare_runtime_config_with_tun(
         config: cfg,
         api_endpoint,
         tun_plan,
+        sys_proxy_plan,
+        sys_proxy_profile_enabled,
     })
 }
 
@@ -792,6 +806,7 @@ pub fn summarize_yaml(text: &str, private_root: &Path) -> ParsedProfileSummary {
     }
 
     summary.tun_routing = summarize_tun_routing(&doc);
+    summary.system_proxy = summarize_system_proxy(&doc);
 
     match prepare_runtime_config_with_tun(text, private_root, true) {
         Ok(_) => {

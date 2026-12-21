@@ -1,7 +1,7 @@
 use nsh_core::prelude::SharedString;
 use serde::{Deserialize, Serialize};
 
-use crate::tun_route::TunRoutingSummary;
+use crate::{sys_proxy::SystemProxySummary, tun_route::TunRoutingSummary};
 
 /// Primary Surge-style sidebar navigation destinations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -157,6 +157,8 @@ pub struct ProfileIndex {
     pub appearance: Option<AppearanceMode>,
     #[serde(default)]
     pub tun_auto_route: Option<bool>,
+    #[serde(default)]
+    pub system_proxy_auto: Option<bool>,
 }
 
 fn default_next_id() -> u32 {
@@ -180,6 +182,7 @@ pub struct ParsedProfileSummary {
     pub rest_api_secret: String,
     pub has_tun: bool,
     pub tun_routing: Option<TunRoutingSummary>,
+    pub system_proxy: Option<SystemProxySummary>,
     pub log_level: String,
 }
 

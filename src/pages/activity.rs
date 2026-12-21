@@ -195,6 +195,7 @@ pub fn activity_page() -> impl IntoElement {
                         .active_tun_routing
                         .get()
                         .and_then(|t| t.warning)
+                        .or_else(|| store.active_sys_proxy.get().and_then(|s| s.warning))
                         .map(|warn| {
                             view()
                                 .p(px(10.0))
@@ -355,6 +356,8 @@ pub fn activity_page() -> impl IntoElement {
                                     let snap = store.snapshot.get();
                                     let active_tun = store.active_tun_routing.get();
                                     let auto_route = store.tun_auto_route.get();
+                                    let active_proxy = store.active_sys_proxy.get();
+                                    let auto_proxy = store.system_proxy_auto.get();
                                     if sum.inbounds.is_empty() {
                                         return vec![
                                             text("None")
@@ -364,6 +367,7 @@ pub fn activity_page() -> impl IntoElement {
                                         ];
                                     }
                                     let tun_summary = sum.tun_routing.clone();
+                                    let proxy_summary = sum.system_proxy.clone();
                                     sum.inbounds
                                         .into_iter()
                                         .map(|ib| {
@@ -426,6 +430,31 @@ pub fn activity_page() -> impl IntoElement {
                                                             ib.bind_or_detail,
                                                         )
                                                     }
+                                                } else {
+                                                    (None, ib.bind_or_detail)
+                                                }
+                                            } else if matches!(ib.kind.as_str(), "mixed" | "socks")
+                                            {
+                                                if let Some(sp) = active_proxy
+                                                    .as_ref()
+                                                    .filter(|s| s.active && s.inbound_tag == ib.tag)
+                                                {
+                                                    (
+                                                        Some(("SYS PROXY", BadgeTone::Success)),
+                                                        sp.summary_line(),
+                                                    )
+                                                } else if auto_proxy
+                                                    && proxy_summary.as_ref().is_some_and(|p| {
+                                                        p.enabled && p.inbound_tag == ib.tag
+                                                    })
+                                                {
+                                                    (
+                                                        Some(("AUTO-PROXY", BadgeTone::Neutral)),
+                                                        format!(
+                                                            "{} · auto system proxy",
+                                                            ib.bind_or_detail
+                                                        ),
+                                                    )
                                                 } else {
                                                     (None, ib.bind_or_detail)
                                                 }

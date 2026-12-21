@@ -163,6 +163,7 @@ log-level: "info"
             external_api_url: None,
             appearance: None,
             tun_auto_route: None,
+            system_proxy_auto: None,
         })
         .unwrap();
 
@@ -290,6 +291,7 @@ log-level: "info"
             external_api_url: None,
             appearance: None,
             tun_auto_route: None,
+            system_proxy_auto: None,
         })
         .unwrap();
 
@@ -535,6 +537,7 @@ log-level: "info"
             external_api_url: None,
             appearance: None,
             tun_auto_route: None,
+            system_proxy_auto: None,
         })
         .unwrap();
 
@@ -569,4 +572,35 @@ log-level: "info"
     app.wait_for("148 ms · 1.00% · MTU 1280").unwrap();
     app.wait_for("152 ms · 0.50% · MTU 1280").unwrap();
     app.wait_for("Uptime 5m 00s · Sampled 420 ms ago").unwrap();
+}
+
+#[test]
+fn system_proxy_toggle_updates_activity_badge_and_persists() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = EngineConfig::new(app_root());
+    cfg.viewport = size(px(1160.0), px(760.0));
+    cfg.data_dir = Some(dir.path().to_path_buf());
+
+    let mut app = Headless::start(cfg).expect("start headless NSH engine");
+    app.wait_for("Squirrel").unwrap();
+    app.wait_for("mixed-in").unwrap();
+
+    // Off by default: Tools shows System Proxy switch and Off subtitle
+    app.press("Tools").unwrap();
+    app.wait_for("System Proxy").unwrap();
+    app.wait_for("Off · HTTP/SOCKS 127.0.0.1:1089").unwrap();
+
+    // Enable System Proxy auto-setting
+    app.press("id:system-proxy-toggle").unwrap();
+    app.wait_for("Auto on start · HTTP/SOCKS 127.0.0.1:1089")
+        .unwrap();
+
+    // Activity inbound row now shows AUTO-PROXY badge and preview
+    app.press("Activity").unwrap();
+    app.wait_for("AUTO-PROXY").unwrap();
+    app.wait_for("127.0.0.1:1089 · auto system proxy").unwrap();
+
+    // Verify preference persisted to profiles.json
+    let (reloaded, _) = ProfileStorage::new(dir.path().to_path_buf()).load_or_init();
+    assert_eq!(reloaded.system_proxy_auto, Some(true));
 }

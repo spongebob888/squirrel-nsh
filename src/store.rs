@@ -13,7 +13,10 @@ use crate::{
         poll_runtime_snapshot, probe_outbound, remove_custom_database_rule, select_outbound_member,
         stream_live_logs,
     },
-    engine::{check_embedded_health, start_embedded_core_with_options, stop_embedded_core},
+    engine::{
+        check_embedded_health, set_embedded_system_proxy, start_embedded_core_with_options,
+        stop_embedded_core,
+    },
     models::{
         AppearanceMode, BackendMode, CustomRuleList, EnginePhase, LogRecord, NavTab, OutboundMode,
         ParsedProfileSummary, ProbeResult, ProfileIndex, ProfileMeta, RemoteUserStatRow,
@@ -23,6 +26,7 @@ use crate::{
         DEFAULT_PROBE_URL, ProfileStorage, TEMPLATE_DIRECT_TEST, TEMPLATE_MIXED_CN,
         TEMPLATE_TUN_CN, resolve_app_path, summarize_yaml, update_selector_in_yaml,
     },
+    sys_proxy::SystemProxyStatus,
     tun_route::TunRoutingStatus,
 };
 
@@ -93,6 +97,8 @@ pub struct AppStore {
     pub poll_interval_ms: Signal<u64>,
     pub tun_auto_route: Signal<bool>,
     pub active_tun_routing: Signal<Option<TunRoutingStatus>>,
+    pub system_proxy_auto: Signal<bool>,
+    pub active_sys_proxy: Signal<Option<SystemProxyStatus>>,
 
     pub snapshot: Signal<RuntimeSnapshot>,
     pub history: Signal<Vec<SpeedSample>>,
@@ -147,6 +153,7 @@ impl AppStore {
             .unwrap_or_else(|| "http://127.0.0.1:9090".to_owned());
         let initial_appearance = index.appearance.unwrap_or(AppearanceMode::System);
         let initial_tun_auto_route = index.tun_auto_route.unwrap_or(true);
+        let initial_system_proxy_auto = index.system_proxy_auto.unwrap_or(false);
 
         let mut selector_cache = BTreeMap::new();
         for ob in &summary.outbounds {
@@ -185,6 +192,8 @@ impl AppStore {
             poll_interval_ms: signal(1000),
             tun_auto_route: signal(initial_tun_auto_route),
             active_tun_routing: signal(None),
+            system_proxy_auto: signal(initial_system_proxy_auto),
+            active_sys_proxy: signal(None),
 
             snapshot: signal(RuntimeSnapshot::default()),
             history: signal(vec![SpeedSample::default(); HISTORY_LEN]),
@@ -299,6 +308,7 @@ impl AppStore {
         idx.external_api_url = Some(self.external_api_url.get_untracked());
         idx.appearance = Some(self.appearance.get_untracked());
         idx.tun_auto_route = Some(self.tun_auto_route.get_untracked());
+        idx.system_proxy_auto = Some(self.system_proxy_auto.get_untracked());
         self.profile_index.set(idx.clone());
         let _ = self.storage().save_index(&idx);
     }
@@ -314,6 +324,74 @@ impl AppStore {
                 NoticeTone::Info,
                 "Updated TUN auto-route setting — click Reload Core to apply.",
             );
+        }
+    }
+
+    pub fn set_system_proxy_auto(&self, enabled: bool) {
+        self.system_proxy_auto.set(enabled);
+        self.persist_preferences();
+        if self.phase.get_untracked().is_running()
+            && self.backend_mode.get_untracked() == BackendMode::Embedded
+        {
+            let store = *self;
+            let epoch = self.session_epoch.get_untracked();
+            self.spawn_task(async move {
+                let res = run_on_os_thread(move || set_embedded_system_proxy(enabled)).await;
+                if store.session_epoch.get_untracked() != epoch {
+                    return;
+                }
+                match res {
+                    Ok(Ok(Some(status))) => {
+                        let summary = status.summary_line();
+                        let warn = status.warning.clone();
+                        store.active_sys_proxy.set(Some(status));
+                        if let Some(w) = warn {
+                            store.push_local_log("WARN", "squirrel::sys_proxy", w.clone());
+                            store.notify(NoticeTone::Warning, w);
+                        } else {
+                            store.push_local_log(
+                                "INFO",
+                                "squirrel::sys_proxy",
+                                format!("System proxy active: {summary}"),
+                            );
+                            store.notify(
+                                NoticeTone::Success,
+                                format!("System proxy enabled ({summary})."),
+                            );
+                        }
+                    }
+                    Ok(Ok(None)) => {
+                        store.active_sys_proxy.set(None);
+                        if enabled {
+                            store.notify(
+                                NoticeTone::Info,
+                                "System proxy enabled (no mixed/socks inbound in active profile).",
+                            );
+                        } else {
+                            store.push_local_log(
+                                "INFO",
+                                "squirrel::sys_proxy",
+                                "System proxy restored",
+                            );
+                            store.notify(NoticeTone::Info, "System proxy disabled.");
+                        }
+                    }
+                    Ok(Err(err)) => {
+                        store.active_sys_proxy.set(None);
+                        store.push_local_log("WARN", "squirrel::sys_proxy", err.clone());
+                        store.notify(
+                            NoticeTone::Warning,
+                            format!("System proxy update failed: {err}"),
+                        );
+                    }
+                    Err(err) => {
+                        store.notify(
+                            NoticeTone::Warning,
+                            format!("System proxy worker failed: {err}"),
+                        );
+                    }
+                }
+            });
         }
     }
 
@@ -878,6 +956,7 @@ impl AppStore {
             store.session_epoch.set(next_epoch);
             let _ = run_on_os_thread(stop_embedded_core).await;
             store.active_tun_routing.set(None);
+            store.active_sys_proxy.set(None);
             store.phase.set(EnginePhase::Stopped);
             store.start_engine();
         });
@@ -909,9 +988,15 @@ impl AppStore {
                 let yaml = self.yaml_draft.get_untracked().to_string();
                 let root = self.storage_root.get_untracked();
                 let enable_tun_routing = self.tun_auto_route.get_untracked();
+                let enable_system_proxy = self.system_proxy_auto.get_untracked();
                 self.spawn_task(async move {
                     let start_res = run_on_os_thread(move || {
-                        start_embedded_core_with_options(&yaml, &root, enable_tun_routing)
+                        start_embedded_core_with_options(
+                            &yaml,
+                            &root,
+                            enable_tun_routing,
+                            enable_system_proxy,
+                        )
                     })
                     .await;
                     if store.session_epoch.get_untracked() != epoch {
@@ -923,6 +1008,7 @@ impl AppStore {
                             store.active_api_base.set(api_url.clone());
                             store.active_api_secret.set(info.api_secret.clone());
                             store.active_tun_routing.set(info.tun_routing.clone());
+                            store.active_sys_proxy.set(info.sys_proxy.clone());
                             store.phase.set(EnginePhase::Running);
                             store.push_local_log(
                                 "INFO",
@@ -936,6 +1022,22 @@ impl AppStore {
                                     )
                                 },
                             );
+                            if let Some(ref sp) = info.sys_proxy {
+                                if sp.active {
+                                    store.push_local_log(
+                                        "INFO",
+                                        "squirrel::sys_proxy",
+                                        format!("System proxy active: {}", sp.summary_line()),
+                                    );
+                                }
+                                if let Some(ref warn) = sp.warning {
+                                    store.push_local_log(
+                                        "WARN",
+                                        "squirrel::sys_proxy",
+                                        warn.clone(),
+                                    );
+                                }
+                            }
                             if let Some(ref tun) = info.tun_routing {
                                 store.push_local_log(
                                     "INFO",
@@ -961,6 +1063,23 @@ impl AppStore {
                                         ),
                                     );
                                 }
+                            } else if let Some(ref sp) = info.sys_proxy {
+                                if let Some(ref warn) = sp.warning {
+                                    store.notify(
+                                        NoticeTone::Warning,
+                                        format!(
+                                            "ShadowQUIC active with system proxy warning: {warn}"
+                                        ),
+                                    );
+                                } else {
+                                    store.notify(
+                                        NoticeTone::Success,
+                                        format!(
+                                            "ShadowQUIC engine is active (System proxy: {}).",
+                                            sp.summary_line()
+                                        ),
+                                    );
+                                }
                             } else {
                                 store.notify(NoticeTone::Success, "ShadowQUIC engine is active.");
                             }
@@ -975,12 +1094,14 @@ impl AppStore {
                         }
                         Ok(Err(err)) => {
                             store.active_tun_routing.set(None);
+                            store.active_sys_proxy.set(None);
                             store.phase.set(EnginePhase::Error(err.clone()));
                             store.push_local_log("ERROR", "shadowquic::core", err.clone());
                             store.notify(NoticeTone::Danger, err);
                         }
                         Err(join_err) => {
                             store.active_tun_routing.set(None);
+                            store.active_sys_proxy.set(None);
                             let msg = format!("Startup worker failed: {join_err}");
                             store.phase.set(EnginePhase::Error(msg.clone()));
                             store.notify(NoticeTone::Danger, msg);
@@ -1061,6 +1182,7 @@ impl AppStore {
             store.phase.set(EnginePhase::Stopped);
             store.active_api_base.set(String::new());
             store.active_tun_routing.set(None);
+            store.active_sys_proxy.set(None);
             store.snapshot.update(|s| {
                 s.connected = false;
                 s.upload_bps = 0.0;
@@ -1132,6 +1254,7 @@ impl AppStore {
                         Ok(Err(crash_err)) => {
                             if poll_store.session_epoch.get_untracked() == epoch {
                                 poll_store.active_tun_routing.set(None);
+                                poll_store.active_sys_proxy.set(None);
                                 poll_store.phase.set(EnginePhase::Error(crash_err.clone()));
                                 poll_store.push_local_log(
                                     "ERROR",
@@ -1145,6 +1268,7 @@ impl AppStore {
                         Ok(Ok(None)) => {
                             if poll_store.session_epoch.get_untracked() == epoch {
                                 poll_store.active_tun_routing.set(None);
+                                poll_store.active_sys_proxy.set(None);
                                 poll_store.phase.set(EnginePhase::Stopped);
                             }
                             break;

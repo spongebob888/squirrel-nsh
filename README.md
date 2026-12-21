@@ -12,7 +12,7 @@ A Surge-inspired native desktop client for **ShadowQUIC**, built in pure Rust wi
   - **Requests & Trace**: Live WebSocket log viewer (`/api/v1/logs`) correlated by `#req_id`, with level & keyword filtering, Pause/Resume snapshot mode, Span & Structured Fields Inspector, and JSONL export.
   - **Rules & DNS**: Syntax-highlighted Lua routing script viewer, interactive live rule editor for `type: custom` router databases (`/api/v1/databases/{tag}/rules`), GeoIP/GeoSite inventory, and DNS server cards.
   - **Profiles**: Multi-profile manager (`~/.local/share/dev.squirrel.nsh`) with Surge-ready templates (`Mixed + Rules`, `TUN + FakeIP`, `Direct Test`), HTTP/HTTPS subscription download, file import/export, `shadowquic` config validation, and a built-in syntax-highlighted YAML code editor (`nsh_base::editor`).
-  - **Tools & Admin**: Dual backend architecture (**Embedded ShadowQUIC Core** in-process or **External REST API Controller**), remote ShadowQUIC/SunnyQUIC server user administration (`UserManager`), Light/Dark/System theme tokens (`theme.json`), and cached router DB cleanup.
+  - **Tools & Admin**: Dual backend architecture (**Embedded ShadowQUIC Core** in-process or **External REST API Controller**), automatic **OS System Proxy** setup & rollback (GNOME `gsettings` / KDE Plasma on Linux, `networksetup` on macOS, WinINET Registry on Windows) with live toggling, **TUN Auto-Route** toggle, remote ShadowQUIC/SunnyQUIC server user administration (`UserManager`), Light/Dark/System theme tokens (`theme.json`), and cached router DB cleanup.
 
 ## Screenshots
 

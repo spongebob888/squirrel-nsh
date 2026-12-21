@@ -619,7 +619,7 @@ pub fn surge_switch(
     disabled: impl Fn() -> bool + Copy + 'static,
     aria_label: &'static str,
     on_toggle: impl Fn() + 'static,
-) -> impl IntoElement {
+) -> ButtonElement {
     button()
         .w(px(38.0))
         .h(px(22.0))
