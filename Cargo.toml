@@ -18,7 +18,7 @@ nsh-core = { version = "0.10.0", features = ["svg"] }
 nsh-base = { version = "0.10.0", default-features = false, features = ["editor", "highlight", "plot"] }
 nsh-engine = { version = "0.10.0", default-features = false, features = ["net", "websocket"] }
 
-shadowquic = { path = "../shadowquic/shadowquic", default-features = false, features = [
+shadowquic = { version = "0.4.16", default-features = false, features = [
     "shadowquic-quinn",
     "sunnyquic-noq",
     "ring",
@@ -74,7 +74,7 @@ nsh-platform-windows = { version = "0.10.0", default-features = false, features 
     "websocket",
 ] }
 # Compile LuaJIT from source on Windows instead of requiring a system luajit package.
-shadowquic = { path = "../shadowquic/shadowquic", default-features = false, features = [
+shadowquic = { version = "0.4.16", default-features = false, features = [
     "plugin-vendored",
 ] }
 windows = { version = "0.62.2", features = [

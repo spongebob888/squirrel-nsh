@@ -4459,6 +4459,8 @@ dependencies = [
 [[package]]
 name = "shadowquic"
 version = "0.4.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6cf6bc47d12d5efa9e11b21561f75ab4cea573dbdedd051591dad2c25671dbed"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -4487,7 +4489,6 @@ dependencies = [
  "quinn-jls",
  "quinn-proto-jls",
  "rand 0.10.5",
- "rand_pcg",
  "rcgen",
  "redb",
  "regex",
@@ -4524,6 +4525,8 @@ dependencies = [
 [[package]]
 name = "shadowquic-macros"
 version = "0.4.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5913e64d2bd6ad9f043d0e2b0771e3ff2e2facf94893747ecb70ac422409b5b9"
 dependencies = [
  "proc-macro2",
  "quote",

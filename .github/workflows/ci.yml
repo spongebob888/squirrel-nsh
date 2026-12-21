@@ -24,29 +24,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      # The crate lives in squirrel-nsh/ and the path dependency in ../shadowquic/shadowquic,
-      # so the two checkouts sit side by side INSIDE the workspace (checkout@v4 refuses
-      # paths outside it). shadowquic is not published to crates.io; `bbr` is the branch
-      # this crate tracks locally.
-      - name: Check out squirrel-nsh
-        uses: actions/checkout@v4
-        with:
-          path: squirrel-nsh
-
-      - name: Check out sibling shadowquic
-        uses: actions/checkout@v4
-        with:
-          repository: KuwaLee/shadowquic
-          ref: bbr
-          path: shadowquic
+      - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          working-directory: squirrel-nsh
 
       # On Linux the GTK 4 / gsk4 / pango stack comes from the repo's flake,
       # exactly as in local development (nix develop --command cargo ...).
@@ -56,7 +40,6 @@ jobs:
 
       - name: Format
         shell: bash
-        working-directory: squirrel-nsh
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
             nix develop --command cargo fmt --check
@@ -66,7 +49,6 @@ jobs:
 
       - name: Clippy
         shell: bash
-        working-directory: squirrel-nsh
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
             nix develop --command cargo clippy --all-targets -- -D warnings
@@ -76,7 +58,6 @@ jobs:
 
       - name: Test
         shell: bash
-        working-directory: squirrel-nsh
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
             nix develop --command cargo test
@@ -97,23 +78,11 @@ jobs:
           - os: windows-latest
             artifact: squirrel-nsh-windows-x86_64.exe
     steps:
-      - name: Check out squirrel-nsh
-        uses: actions/checkout@v4
-        with:
-          path: squirrel-nsh
-
-      - name: Check out sibling shadowquic
-        uses: actions/checkout@v4
-        with:
-          repository: KuwaLee/shadowquic
-          ref: bbr
-          path: shadowquic
+      - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          working-directory: squirrel-nsh
 
       - name: Install Nix
         if: runner.os == 'Linux'
@@ -121,7 +90,6 @@ jobs:
 
       - name: Build (release)
         shell: bash
-        working-directory: squirrel-nsh
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
             nix develop --command cargo build --release
@@ -144,7 +112,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: squirrel-nsh/${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
           if-no-files-found: error
 
   release:
