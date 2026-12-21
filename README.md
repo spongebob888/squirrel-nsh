@@ -14,6 +14,26 @@ A Surge-inspired native desktop client for **ShadowQUIC**, built in pure Rust wi
   - **Profiles**: Multi-profile manager (`~/.local/share/dev.squirrel.nsh`) with Surge-ready templates (`Mixed + Rules`, `TUN + FakeIP`, `Direct Test`), HTTP/HTTPS subscription download, file import/export, `shadowquic` config validation, and a built-in syntax-highlighted YAML code editor (`nsh_base::editor`).
   - **Tools & Admin**: Dual backend architecture (**Embedded ShadowQUIC Core** in-process or **External REST API Controller**), remote ShadowQUIC/SunnyQUIC server user administration (`UserManager`), Light/Dark/System theme tokens (`theme.json`), and cached router DB cleanup.
 
+## Screenshots
+
+Captured with `cargo run --example capture_screenshots` (seeded showcase telemetry, GTK 4 native rendering — no WebView).
+
+| Activity dashboard | Proxy policy groups |
+|:---:|:---:|
+| ![Activity dashboard (light)](assets/screenshots/01_activity_light.png) | ![Proxy policy groups (light)](assets/screenshots/02_policy_light.png) |
+
+| Sessions table | Requests & trace log |
+|:---:|:---:|
+| ![Sessions table (light)](assets/screenshots/03_connections_light.png) | ![Requests and trace log (light)](assets/screenshots/04_requests_light.png) |
+
+| Rules & DNS | Profiles & YAML editor |
+|:---:|:---:|
+| ![Rules and DNS (light)](assets/screenshots/05_rules_light.png) | ![Profiles and YAML editor (light)](assets/screenshots/06_profiles_light.png) |
+
+| Dark theme — Activity | Dark theme — Proxy |
+|:---:|:---:|
+| ![Activity dashboard (dark)](assets/screenshots/07_activity_dark.png) | ![Proxy policy groups (dark)](assets/screenshots/08_policy_dark.png) |
+
 ## Running & Testing (NixOS / Linux)
 
 ```bash
