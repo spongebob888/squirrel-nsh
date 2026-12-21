@@ -1,0 +1,155 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      # The shadowquic dependency is a path dep on ../shadowquic/shadowquic and is
+      # not published to crates.io, so CI checks it out as a sibling directory.
+      # `bbr` is the branch this crate tracks locally.
+      - name: Check out sibling shadowquic
+        uses: actions/checkout@v4
+        with:
+          repository: KuwaLee/shadowquic
+          ref: bbr
+          path: ../shadowquic
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      # On Linux the GTK 4 / gsk4 / pango stack comes from the repo's flake,
+      # exactly as in local development (nix develop --command cargo ...).
+      - name: Install Nix
+        if: runner.os == 'Linux'
+        uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Format
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            nix develop --command cargo fmt --check
+          else
+            cargo fmt --check
+          fi
+
+      - name: Clippy
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            nix develop --command cargo clippy --all-targets -- -D warnings
+          else
+            cargo clippy --all-targets -- -D warnings
+          fi
+
+      - name: Test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            nix develop --command cargo test
+          else
+            cargo test
+          fi
+
+  dist:
+    name: Release binary (${{ matrix.artifact }})
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: squirrel-nsh-linux-x86_64
+          - os: windows-latest
+            artifact: squirrel-nsh-windows-x86_64.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out sibling shadowquic
+        uses: actions/checkout@v4
+        with:
+          repository: KuwaLee/shadowquic
+          ref: bbr
+          path: ../shadowquic
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Nix
+        if: runner.os == 'Linux'
+        uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Build (release)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            nix develop --command cargo build --release
+          else
+            cargo build --release
+          fi
+
+      - name: Collect binary
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            cp target/release/squirrel-nsh "$ARTIFACT"
+          else
+            cp target/release/squirrel-nsh.exe "$ARTIFACT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, dist]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --generate-notes \
+            dist/squirrel-nsh-linux-x86_64/squirrel-nsh-linux-x86_64 \
+            dist/squirrel-nsh-windows-x86_64.exe/squirrel-nsh-windows-x86_64.exe
