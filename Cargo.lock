@@ -4842,7 +4842,7 @@ dependencies = [
 
 [[package]]
 name = "squirrel-nsh"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "futures-util",
