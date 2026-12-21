@@ -23,6 +23,24 @@ fn main() {
         let _ = squirrel_nsh::engine::stop_embedded_core();
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        use nsh_platform_macos::{AppOptions, AppSource, Appearance, Limits, run_app, set_ui_sets};
+
+        set_ui_sets(vec![nsh_base::registry(), squirrel_nsh::registry()]);
+        let options = AppOptions {
+            app_id: "dev.squirrel.nsh".to_owned(),
+            title: "Squirrel — ShadowQUIC".to_owned(),
+            size: (1160, 760),
+            appearance: Appearance::System,
+            limits: Limits::standalone(),
+            ..AppOptions::default()
+        };
+        let _ = run_app(AppSource::Rust(squirrel_nsh::app_root()), options);
+        // Ensure embedded ShadowQUIC and any installed macOS utun routes/DNS are torn down on exit.
+        let _ = squirrel_nsh::engine::stop_embedded_core();
+    }
+
     #[cfg(target_os = "windows")]
     {
         use nsh_platform_windows::{

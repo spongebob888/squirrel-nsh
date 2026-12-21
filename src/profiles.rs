@@ -246,6 +246,17 @@ impl ProfileStorage {
         if let Some(dir) = nsh_core::data_dir() {
             return dir;
         }
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(home) = std::env::var("HOME")
+                && !home.is_empty()
+            {
+                return PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("dev.squirrel.nsh");
+            }
+        }
         #[cfg(target_os = "windows")]
         {
             if let Ok(local_app_data) = std::env::var("LOCALAPPDATA")

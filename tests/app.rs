@@ -367,6 +367,8 @@ fn tun_profile_displays_routing_summary_and_settings_toggle() {
     app.wait_for("AUTO-ROUTE").unwrap();
     let routing_summary = if cfg!(target_os = "windows") {
         "sq-tun0 · 172.19.0.1/30 · Wintun auto-route"
+    } else if cfg!(target_os = "macos") {
+        "utun8 · 172.19.0.1/30 · utun auto-route"
     } else {
         "sq-tun0 · 172.19.0.1/30 · table 5351 · mark 0x5351"
     };

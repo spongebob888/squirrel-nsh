@@ -10,7 +10,8 @@
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        runtimeLibs = with pkgs; [
+        isLinux = pkgs.stdenv.hostPlatform.isLinux;
+        runtimeLibs = pkgs.lib.optionals isLinux (with pkgs; [
           gtk4
           glib
           pango
@@ -23,7 +24,7 @@
           wayland
           libxkbcommon
           libx11
-        ];
+        ]);
       in
       {
         devShells.default = pkgs.mkShell {
@@ -32,11 +33,11 @@
             cmake
             clang
           ];
-          buildInputs = runtimeLibs ++ (with pkgs; [
+          buildInputs = runtimeLibs ++ pkgs.lib.optionals isLinux (with pkgs; [
             xvfb-run
             gsettings-desktop-schemas
           ]);
-          shellHook = ''
+          shellHook = pkgs.lib.optionalString isLinux ''
             export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath runtimeLibs}:''${LD_LIBRARY_PATH:-}"
             export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk4}/share/gsettings-schemas/${pkgs.gtk4.name}:''${XDG_DATA_DIRS:-}"
           '';

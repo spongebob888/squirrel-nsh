@@ -190,6 +190,21 @@ fn enhance_startup_error(raw: &str) -> String {
         format!(
             "{raw} — Windows Wintun & TUN routing require Administrator privileges (right-click Squirrel and choose 'Run as administrator'), or disable TUN Route in Tools / switch to a Mixed/SOCKS profile."
         )
+    } else if cfg!(target_os = "macos")
+        && (lower.contains("operation not permitted")
+            || lower.contains("permission denied")
+            || lower.contains("privilege")
+            || lower.contains("must be run as root"))
+        && (lower.contains("tun")
+            || lower.contains("utun")
+            || lower.contains("route")
+            || lower.contains("networksetup")
+            || lower.contains("dns")
+            || lower.contains("ioctl"))
+    {
+        format!(
+            "{raw} — macOS utun & system routing require root privileges (launch with sudo), or disable TUN Route in Tools / switch to a Mixed/SOCKS profile."
+        )
     } else if (lower.contains("operation not permitted") || lower.contains("permission denied"))
         && (lower.contains("tun")
             || lower.contains("net_admin")

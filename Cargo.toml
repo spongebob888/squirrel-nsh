@@ -64,6 +64,20 @@ nsh-platform-linux = { version = "0.10.0", default-features = false, features = 
     "websocket",
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+nsh-platform-macos = { version = "0.10.0", default-features = false, features = [
+    "editor",
+    "highlight",
+    "plot",
+    "svg",
+    "websocket",
+] }
+# Compile LuaJIT from source on macOS instead of requiring a Homebrew luajit package.
+shadowquic = { version = "0.4.16", default-features = false, features = [
+    "plugin-vendored",
+] }
+
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "0.10.0", default-features = false, features = [
     "editor",

@@ -1,6 +1,6 @@
 # Squirrel NSH
 
-A Surge-inspired native desktop client for **ShadowQUIC**, built in pure Rust with **[Native Shell (NSH)](https://nsh.dev)** (GTK 4 + Pango on Linux, Win32 + Direct2D/DirectWrite on Windows, zero WebView / zero JS VM).
+A Surge-inspired native desktop client for **ShadowQUIC**, built in pure Rust with **[Native Shell (NSH)](https://nsh.dev)** (GTK 4 + Pango on Linux, AppKit + Core Animation/CoreText on macOS, Win32 + Direct2D/DirectWrite on Windows, zero WebView / zero JS VM).
 
 ## Highlights
 
@@ -42,6 +42,24 @@ nix develop --command cargo test
 
 # Launch the native GTK 4 desktop application
 nix develop --command cargo run
+```
+
+## Running & Building (macOS)
+
+macOS builds use `nsh-platform-macos` (AppKit, Core Animation, CoreText; macOS 14+), compile LuaJIT from source (`plugin-vendored`), store profiles in `~/Library/Application Support/dev.squirrel.nsh`, and manage `utun` routes & DNS automatically:
+
+- **Automatic `utun` Routing**: Allocates an unused `utunN` interface, binds ShadowQUIC outbounds to the primary physical egress interface (`IP_BOUND_IF` / `IPV6_BOUND_IF`) to prevent routing loops, installs split-default (`0.0.0.0/1` + `128.0.0.0/1`, `::/1` + `8000::/1`) or scoped routes via `/sbin/route`, and saves/restores the primary network service's DNS via `/usr/sbin/networksetup`.
+- **TUN Mode Privileges**: Creating a `utun` interface and installing system routes/DNS requires root privileges (`sudo ./target/release/squirrel-nsh`); SOCKS / Mixed profiles work without elevation.
+
+```bash
+# Run headless NSH UI + embedded ShadowQUIC end-to-end tests
+cargo test
+
+# Build a native macOS release binary
+cargo build --release
+
+# Launch the native AppKit desktop application
+cargo run --release
 ```
 
 ## Running & Building (Windows)

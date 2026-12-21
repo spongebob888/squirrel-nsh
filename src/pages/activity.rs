@@ -400,6 +400,11 @@ pub fn activity_page() -> impl IntoElement {
                                                                 "{} · Wintun auto-route",
                                                                 ib.bind_or_detail
                                                             )
+                                                        } else if cfg!(target_os = "macos") {
+                                                            format!(
+                                                                "{} · utun auto-route",
+                                                                ib.bind_or_detail
+                                                            )
                                                         } else {
                                                             format!(
                                                                 "{} · table {} · mark {:#x}",

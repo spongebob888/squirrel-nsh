@@ -19,6 +19,12 @@
 //!   network interface (`bind-interface` -> `IP_UNICAST_IF` / `IPV6_UNICAST_IF`) to
 //!   prevent routing loops without touching physical adapter DNS settings.
 //!
+//! - **macOS**: allocates an available `utunN` interface, binds ShadowQUIC outbounds to
+//!   the primary physical egress interface (`bind-interface` -> `IP_BOUND_IF` /
+//!   `IPV6_BOUND_IF`), installs split-default (`0.0.0.0/1` + `128.0.0.0/1`, `::/1` +
+//!   `8000::/1`) or scoped routes via `/sbin/route`, and configures & restores the primary
+//!   network service's DNS servers via `/usr/sbin/networksetup`.
+//!
 //! Every installed rule, route, interface metric, DNS override, and `rp_filter` adjustment
 //! is rolled back on error, clean stop, core crash, or `Drop`.
 
@@ -32,6 +38,9 @@ use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+#[cfg(target_os = "macos")]
+pub const DEFAULT_TUN_DEVICE_NAME: &str = "utun8";
+#[cfg(not(target_os = "macos"))]
 pub const DEFAULT_TUN_DEVICE_NAME: &str = "sq-tun0";
 pub const DEFAULT_TUN_ROUTE_TABLE: u32 = 5351;
 /// `0x5351` = `"SQ"` in ASCII (`21329`).
@@ -166,7 +175,7 @@ impl TunRoutingStatus {
             (false, false) => "none",
         };
         let scope = if self.full_tunnel { "full" } else { "scoped" };
-        if cfg!(target_os = "windows") {
+        if cfg!(any(target_os = "windows", target_os = "macos")) {
             if let Some(ref iface) = self.bind_interface {
                 format!("{} · via {} · {} · {}", self.device, iface, stack, scope)
             } else {
@@ -571,18 +580,37 @@ pub fn apply_tun_routing_to_doc(
         if obj.get("type").and_then(Value::as_str) != Some("tun") {
             return;
         }
-        let default_name = if tun_counter == 0 {
-            DEFAULT_TUN_DEVICE_NAME.to_owned()
-        } else {
-            format!("sq-tun{tun_counter}")
+        #[cfg(target_os = "macos")]
+        let name = {
+            let start_unit = 8u32.saturating_add(tun_counter as u32);
+            tun_counter += 1;
+            match obj.get("name").and_then(Value::as_str) {
+                Some(existing) if is_valid_macos_utun_name(existing.trim()) => {
+                    existing.trim().to_owned()
+                }
+                _ => {
+                    let picked = platform::pick_available_utun_name(start_unit);
+                    obj.insert("name".to_owned(), json!(picked));
+                    picked
+                }
+            }
         };
-        tun_counter += 1;
 
-        let name = match obj.get("name").and_then(Value::as_str) {
-            Some(existing) if !existing.trim().is_empty() => existing.to_owned(),
-            _ => {
-                obj.insert("name".to_owned(), json!(default_name));
-                default_name
+        #[cfg(not(target_os = "macos"))]
+        let name = {
+            let default_name = if tun_counter == 0 {
+                DEFAULT_TUN_DEVICE_NAME.to_owned()
+            } else {
+                format!("sq-tun{tun_counter}")
+            };
+            tun_counter += 1;
+
+            match obj.get("name").and_then(Value::as_str) {
+                Some(existing) if !existing.trim().is_empty() => existing.to_owned(),
+                _ => {
+                    obj.insert("name".to_owned(), json!(default_name));
+                    default_name
+                }
             }
         };
 
@@ -619,14 +647,14 @@ pub fn apply_tun_routing_to_doc(
     };
     let ipv6_enabled = tun_ipv6.is_some();
 
-    // On Windows, detect the primary physical network interface before installing TUN routes
-    // so outbound sockets can bind to it (`IP_UNICAST_IF` / `IPV6_UNICAST_IF`) to prevent loops.
-    #[cfg(target_os = "windows")]
+    // On Windows and macOS, detect the primary physical network interface before installing TUN routes
+    // so outbound sockets can bind to it (`IP_UNICAST_IF` / `IP_BOUND_IF`) to prevent loops.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     let detected_bind_interface = platform::detect_default_egress_interface(&device);
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let detected_bind_interface: Option<String> = None;
 
-    // Inject `fw-mark` (Linux) and `bind-interface` (Windows) into all socket-creating outbounds.
+    // Inject `fw-mark` (Linux) and `bind-interface` (Windows/macOS) into all socket-creating outbounds.
     let mut marks = BTreeSet::new();
     marks.insert(tun_cfg.fw_mark);
     let mut active_bind_interface = detected_bind_interface.clone();
@@ -782,7 +810,7 @@ fn find_first_tun_inbound_ref(doc: &Value) -> Option<&Value> {
 }
 
 /// Checks whether the current process has network administration privileges
-/// (`CAP_NET_ADMIN` / root on Linux, or Administrator elevation on Windows).
+/// (`CAP_NET_ADMIN` / root on Linux, root on macOS, or Administrator elevation on Windows).
 pub fn has_net_admin_privilege() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -801,14 +829,91 @@ pub fn has_net_admin_privilege() -> bool {
         }
         false
     }
+    #[cfg(target_os = "macos")]
+    {
+        unsafe { libc::geteuid() == 0 }
+    }
     #[cfg(target_os = "windows")]
     {
         platform::is_elevated_administrator()
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         false
     }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn is_valid_macos_utun_name(name: &str) -> bool {
+    name.strip_prefix("utun")
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.parse::<u32>().is_ok())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_route_get_output(output: &str) -> (Option<String>, Option<String>) {
+    let mut interface = None;
+    let mut gateway = None;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some(val) = trimmed.strip_prefix("interface:") {
+            let v = val.trim();
+            if !v.is_empty() {
+                interface = Some(v.to_owned());
+            }
+        } else if let Some(val) = trimmed.strip_prefix("gateway:") {
+            let v = val.trim();
+            if !v.is_empty() {
+                gateway = Some(v.to_owned());
+            }
+        }
+    }
+    (interface, gateway)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_service_for_device(order_output: &str, device: &str) -> Option<String> {
+    let mut current_service: Option<String> = None;
+    for line in order_output.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            current_service = None;
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix('(')
+            && let Some((prefix, after)) = rest.split_once(')')
+        {
+            if prefix == "*" {
+                // Disabled service; ignore until next header.
+                current_service = None;
+            } else if prefix.chars().all(|c| c.is_ascii_digit()) {
+                let name = after.trim();
+                current_service = (!name.is_empty()).then(|| name.to_owned());
+            } else if let Some(dev_idx) = trimmed.find("Device:")
+                && let Some(ref svc) = current_service
+            {
+                let dev_part = trimmed[dev_idx + "Device:".len()..]
+                    .trim_end_matches(')')
+                    .trim();
+                if dev_part == device {
+                    return Some(svc.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_dns_servers_output(output: &str) -> Vec<String> {
+    if output.contains("There aren't any DNS Servers") {
+        return Vec::new();
+    }
+    output
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('*'))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Shared, idempotent handle owning installed OS TUN routes and policy rules.
@@ -2156,7 +2261,501 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::{ffi::CString, process::Command, thread, time::Duration};
+
+    use ipnet::{Ipv4Net, Ipv6Net};
+
+    use super::{
+        TunRoutingPlan, TunRoutingStatus, parse_macos_dns_servers_output,
+        parse_macos_route_get_output, parse_macos_service_for_device, tun_dns_peer_v4,
+        tun_dns_peer_v6,
+    };
+
+    #[derive(Debug, Clone)]
+    enum RouteTarget {
+        Interface(String),
+        Gateway(String),
+    }
+
+    #[derive(Debug, Clone)]
+    struct InstalledRoute {
+        v6: bool,
+        host: bool,
+        destination: String,
+        target: RouteTarget,
+    }
+
+    #[derive(Debug, Clone)]
+    struct SavedDnsConfig {
+        service: String,
+        servers: Vec<String>,
+    }
+
+    fn interface_exists(name: &str) -> bool {
+        let Ok(c_name) = CString::new(name) else {
+            return false;
+        };
+        unsafe { libc::if_nametoindex(c_name.as_ptr()) != 0 }
+    }
+
+    /// Selects the first unused `utun<N>` interface name starting at `start_unit`.
+    pub fn pick_available_utun_name(start_unit: u32) -> String {
+        for offset in 0..64u32 {
+            let candidate = format!("utun{}", start_unit.saturating_add(offset));
+            if !interface_exists(&candidate) {
+                return candidate;
+            }
+        }
+        format!("utun{start_unit}")
+    }
+
+    fn query_default_route(v6: bool, exclude_device: &str) -> (Option<String>, Option<String>) {
+        let mut cmd = Command::new("/sbin/route");
+        cmd.arg("-n").arg("get");
+        if v6 {
+            cmd.arg("-inet6");
+        }
+        cmd.arg("default");
+        let Ok(out) = cmd.output() else {
+            return (None, None);
+        };
+        if !out.status.success() {
+            return (None, None);
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let (iface, gw) = parse_macos_route_get_output(&text);
+        if iface
+            .as_deref()
+            .is_some_and(|i| i == exclude_device || i == "lo0")
+        {
+            return (None, None);
+        }
+        (iface, gw)
+    }
+
+    /// Detects the primary physical egress interface (e.g. `"en0"`) from macOS's default route,
+    /// excluding `exclude_device` (the utun device itself).
+    pub fn detect_default_egress_interface(exclude_device: &str) -> Option<String> {
+        query_default_route(false, exclude_device)
+            .0
+            .or_else(|| query_default_route(true, exclude_device).0)
+    }
+
+    fn wait_for_interface(device: &str) -> Result<(), String> {
+        for _ in 0..50 {
+            if interface_exists(device) {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        Err(format!(
+            "macOS utun interface '{device}' was not found in the network stack"
+        ))
+    }
+
+    fn run_route_cmd(action: &str, route: &InstalledRoute) -> Result<(), String> {
+        let mut cmd = Command::new("/sbin/route");
+        cmd.arg("-n").arg(action);
+        if route.v6 {
+            cmd.arg("-inet6");
+        }
+        if route.host {
+            cmd.arg("-host");
+        } else {
+            cmd.arg("-net");
+        }
+        cmd.arg(&route.destination);
+        match &route.target {
+            RouteTarget::Interface(dev) => {
+                cmd.arg("-interface").arg(dev);
+            }
+            RouteTarget::Gateway(gw) => {
+                cmd.arg(gw);
+            }
+        }
+        let out = cmd
+            .output()
+            .map_err(|e| format!("Failed executing /sbin/route {action}: {e}"))?;
+        if out.status.success() {
+            return Ok(());
+        }
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let detail = if !stderr.is_empty() { stderr } else { stdout };
+        Err(format!(
+            "route {action} {} failed: {detail}",
+            route.destination
+        ))
+    }
+
+    fn route_v4(net: Ipv4Net, target: RouteTarget) -> InstalledRoute {
+        if net.prefix_len() >= 32 {
+            InstalledRoute {
+                v6: false,
+                host: true,
+                destination: net.addr().to_string(),
+                target,
+            }
+        } else {
+            InstalledRoute {
+                v6: false,
+                host: false,
+                destination: format!("{}/{}", net.network(), net.prefix_len()),
+                target,
+            }
+        }
+    }
+
+    fn route_v6(net: Ipv6Net, target: RouteTarget) -> InstalledRoute {
+        if net.prefix_len() >= 128 {
+            InstalledRoute {
+                v6: true,
+                host: true,
+                destination: net.addr().to_string(),
+                target,
+            }
+        } else {
+            InstalledRoute {
+                v6: true,
+                host: false,
+                destination: format!("{}/{}", net.network(), net.prefix_len()),
+                target,
+            }
+        }
+    }
+
+    fn find_network_service_for_device(device: &str) -> Option<String> {
+        let out = Command::new("/usr/sbin/networksetup")
+            .arg("-listnetworkserviceorder")
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        parse_macos_service_for_device(&text, device)
+    }
+
+    fn get_service_dns_servers(service: &str) -> Result<Vec<String>, String> {
+        let out = Command::new("/usr/sbin/networksetup")
+            .args(["-getdnsservers", service])
+            .output()
+            .map_err(|e| format!("Failed running networksetup -getdnsservers: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            return Err(format!(
+                "networksetup -getdnsservers '{service}' failed: {err}"
+            ));
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        Ok(parse_macos_dns_servers_output(&text))
+    }
+
+    fn set_service_dns_servers(service: &str, servers: &[String]) -> Result<(), String> {
+        let mut cmd = Command::new("/usr/sbin/networksetup");
+        cmd.arg("-setdnsservers").arg(service);
+        if servers.is_empty() {
+            cmd.arg("Empty");
+        } else {
+            cmd.args(servers);
+        }
+        let out = cmd
+            .output()
+            .map_err(|e| format!("Failed running networksetup -setdnsservers: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            let detail = if !stderr.is_empty() { stderr } else { stdout };
+            Err(format!(
+                "networksetup -setdnsservers '{service}' failed: {detail}"
+            ))
+        }
+    }
+
+    fn flush_dns_cache() {
+        let _ = Command::new("/usr/bin/dscacheutil")
+            .arg("-flushcache")
+            .status();
+    }
+
+    pub struct PlatformRouteGuard {
+        installed_routes: Vec<InstalledRoute>,
+        saved_dns: Option<SavedDnsConfig>,
+        device: String,
+        cleaned: bool,
+    }
+
+    impl Drop for PlatformRouteGuard {
+        fn drop(&mut self) {
+            self.cleanup();
+        }
+    }
+
+    impl PlatformRouteGuard {
+        fn add_route(&mut self, route: InstalledRoute) -> Result<bool, String> {
+            match run_route_cmd("add", &route) {
+                Ok(()) => {
+                    self.installed_routes.push(route);
+                    Ok(true)
+                }
+                Err(err) if err.to_lowercase().contains("file exists") => Ok(false),
+                Err(err) => Err(err),
+            }
+        }
+
+        pub fn install(plan: &TunRoutingPlan) -> Result<(Self, TunRoutingStatus), String> {
+            wait_for_interface(&plan.device)?;
+
+            // Discover physical default gateways BEFORE adding split-default TUN routes.
+            let (phys_v4_iface, phys_v4_gw) = query_default_route(false, &plan.device);
+            let (phys_v6_iface, phys_v6_gw) = query_default_route(true, &plan.device);
+            let primary_iface = plan
+                .bind_interface
+                .clone()
+                .or_else(|| phys_v4_iface.clone())
+                .or_else(|| phys_v6_iface.clone());
+
+            let mut guard = Self {
+                installed_routes: Vec::new(),
+                saved_dns: None,
+                device: plan.device.clone(),
+                cleaned: false,
+            };
+
+            let mut warnings: Vec<String> = Vec::new();
+            let mut ipv4_active = false;
+            let mut ipv6_active = false;
+            let tun_target = RouteTarget::Interface(plan.device.clone());
+
+            // 1. Install IPv4 routes
+            if plan.ipv4_enabled {
+                let mut v4_routes = vec![route_v4(plan.tun_ipv4, tun_target.clone())];
+                if plan.is_full_tunnel_v4() {
+                    v4_routes.push(route_v4("0.0.0.0/1".parse().unwrap(), tun_target.clone()));
+                    v4_routes.push(route_v4("128.0.0.0/1".parse().unwrap(), tun_target.clone()));
+                    if let Some(fake) = plan.fake_ip_v4 {
+                        v4_routes.push(route_v4(fake, tun_target.clone()));
+                    }
+                    let phys_target = phys_v4_gw
+                        .as_ref()
+                        .map(|gw| RouteTarget::Gateway(gw.clone()))
+                        .or_else(|| {
+                            phys_v4_iface
+                                .as_ref()
+                                .map(|i| RouteTarget::Interface(i.clone()))
+                        });
+                    if let Some(target) = phys_target {
+                        for net in &plan.user_exclude_v4 {
+                            v4_routes.push(route_v4(*net, target.clone()));
+                        }
+                    } else if !plan.user_exclude_v4.is_empty() {
+                        warnings.push(
+                            "Skipped IPv4 exclude-routes (no physical default IPv4 gateway found)"
+                                .to_owned(),
+                        );
+                    }
+                } else {
+                    for net in &plan.include_v4 {
+                        v4_routes.push(route_v4(*net, tun_target.clone()));
+                    }
+                    if let Some(fake) = plan.fake_ip_v4 {
+                        v4_routes.push(route_v4(fake, tun_target.clone()));
+                    }
+                }
+
+                for r in v4_routes {
+                    if let Err(err) = guard.add_route(r) {
+                        guard.cleanup();
+                        return Err(err);
+                    }
+                }
+                ipv4_active = true;
+            }
+
+            // 2. Install IPv6 routes (non-fatal if IPv4 succeeded and host has no IPv6 stack)
+            if plan.ipv6_enabled
+                && let Some(tun_v6) = plan.tun_ipv6
+            {
+                let mut v6_routes = vec![route_v6(tun_v6, tun_target.clone())];
+                let mut wants_v6_routes = false;
+                if plan.is_full_tunnel_v6() {
+                    wants_v6_routes = true;
+                    v6_routes.push(route_v6("::/1".parse().unwrap(), tun_target.clone()));
+                    v6_routes.push(route_v6("8000::/1".parse().unwrap(), tun_target.clone()));
+                    if let Some(fake) = plan.fake_ip_v6 {
+                        v6_routes.push(route_v6(fake, tun_target.clone()));
+                    }
+                    let phys_target = phys_v6_gw
+                        .as_ref()
+                        .map(|gw| {
+                            if gw.starts_with("fe80:")
+                                && !gw.contains('%')
+                                && let Some(ref iface) = phys_v6_iface
+                            {
+                                RouteTarget::Gateway(format!("{gw}%{iface}"))
+                            } else {
+                                RouteTarget::Gateway(gw.clone())
+                            }
+                        })
+                        .or_else(|| {
+                            phys_v6_iface
+                                .as_ref()
+                                .map(|i| RouteTarget::Interface(i.clone()))
+                        });
+                    if let Some(target) = phys_target {
+                        for net in &plan.user_exclude_v6 {
+                            v6_routes.push(route_v6(*net, target.clone()));
+                        }
+                    } else if !plan.user_exclude_v6.is_empty() {
+                        warnings.push(
+                            "Skipped IPv6 exclude-routes (no physical default IPv6 gateway found)"
+                                .to_owned(),
+                        );
+                    }
+                } else if !plan.include_v6.is_empty() || plan.fake_ip_v6.is_some() {
+                    wants_v6_routes = true;
+                    for net in &plan.include_v6 {
+                        v6_routes.push(route_v6(*net, tun_target.clone()));
+                    }
+                    if let Some(fake) = plan.fake_ip_v6 {
+                        v6_routes.push(route_v6(fake, tun_target.clone()));
+                    }
+                }
+
+                if wants_v6_routes {
+                    let v6_start = guard.installed_routes.len();
+                    let mut v6_err = None;
+                    for r in v6_routes {
+                        if let Err(err) = guard.add_route(r) {
+                            v6_err = Some(err);
+                            break;
+                        }
+                    }
+                    if let Some(err) = v6_err {
+                        if !ipv4_active {
+                            guard.cleanup();
+                            return Err(err);
+                        }
+                        for route in guard.installed_routes.drain(v6_start..).rev() {
+                            let _ = run_route_cmd("delete", &route);
+                        }
+                        warnings.push(format!("IPv6 routing skipped ({err})"));
+                    } else {
+                        ipv6_active = true;
+                    }
+                }
+            }
+
+            // 3. Configure DNS on the primary macOS network service so OS DNS queries enter utun.
+            if plan.intercept_dns {
+                if let Some(ref iface) = primary_iface {
+                    if let Some(service) = find_network_service_for_device(iface) {
+                        match get_service_dns_servers(&service) {
+                            Ok(prev_servers) => {
+                                let mut next_dns = vec![tun_dns_peer_v4(plan.tun_ipv4).to_string()];
+                                if ipv6_active && let Some(v6) = plan.tun_ipv6 {
+                                    next_dns.push(tun_dns_peer_v6(v6).to_string());
+                                }
+                                match set_service_dns_servers(&service, &next_dns) {
+                                    Ok(()) => {
+                                        guard.saved_dns = Some(SavedDnsConfig {
+                                            service,
+                                            servers: prev_servers,
+                                        });
+                                        flush_dns_cache();
+                                    }
+                                    Err(err) => warnings
+                                        .push(format!("Skipped macOS DNS configuration ({err})")),
+                                }
+                            }
+                            Err(err) => {
+                                warnings.push(format!("Skipped macOS DNS configuration ({err})"))
+                            }
+                        }
+                    } else {
+                        warnings.push(format!(
+                            "No macOS network service matched interface '{iface}' for automatic DNS"
+                        ));
+                    }
+                } else {
+                    warnings.push(
+                        "No primary egress interface found for automatic macOS DNS configuration"
+                            .to_owned(),
+                    );
+                }
+            }
+
+            let rules_installed = guard.installed_routes.len();
+            let status = TunRoutingStatus {
+                active: ipv4_active || ipv6_active,
+                inbound_tag: plan.inbound_tag.clone(),
+                device: plan.device.clone(),
+                table: plan.table,
+                fw_mark: plan.fw_mark,
+                bind_interface: primary_iface,
+                ipv4_active,
+                ipv6_active,
+                intercept_dns: plan.intercept_dns,
+                full_tunnel: plan.is_full_tunnel(),
+                rules_installed,
+                warning: (!warnings.is_empty()).then(|| warnings.join("; ")),
+            };
+
+            tracing::info!(
+                target: "squirrel::tun_route",
+                device = %plan.device,
+                bind_interface = ?status.bind_interface,
+                routes = rules_installed,
+                ipv4 = ipv4_active,
+                ipv6 = ipv6_active,
+                dns = plan.intercept_dns,
+                "Installed macOS utun routing"
+            );
+
+            Ok((guard, status))
+        }
+
+        pub fn cleanup(&mut self) {
+            if self.cleaned {
+                return;
+            }
+            self.cleaned = true;
+
+            if let Some(saved) = self.saved_dns.take() {
+                if let Err(err) = set_service_dns_servers(&saved.service, &saved.servers) {
+                    tracing::warn!(
+                        target: "squirrel::tun_route",
+                        service = %saved.service,
+                        %err,
+                        "Failed restoring macOS DNS servers during teardown"
+                    );
+                } else {
+                    flush_dns_cache();
+                }
+            }
+
+            let mut removed_routes = 0usize;
+            for route in self.installed_routes.drain(..).rev() {
+                if run_route_cmd("delete", &route).is_ok() {
+                    removed_routes += 1;
+                }
+            }
+
+            tracing::info!(
+                target: "squirrel::tun_route",
+                device = %self.device,
+                removed_routes,
+                "Tore down macOS utun routing"
+            );
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod platform {
     use super::{TunRoutingPlan, TunRoutingStatus};
 
@@ -2165,7 +2764,7 @@ mod platform {
     impl PlatformRouteGuard {
         pub fn install(_plan: &TunRoutingPlan) -> Result<(Self, TunRoutingStatus), String> {
             Err(
-                "Automatic OS TUN routing is currently implemented on Linux and Windows."
+                "Automatic OS TUN routing is currently implemented on Linux, macOS, and Windows."
                     .to_owned(),
             )
         }
@@ -2191,7 +2790,14 @@ mod tests {
             .expect("tun plan present");
 
         assert_eq!(plan.inbound_tag, "tun-in");
-        assert_eq!(plan.device, "sq-tun0");
+        #[cfg(target_os = "macos")]
+        assert!(
+            is_valid_macos_utun_name(&plan.device),
+            "expected valid utunN device on macOS, got {}",
+            plan.device
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(plan.device, DEFAULT_TUN_DEVICE_NAME);
         assert_eq!(plan.table, DEFAULT_TUN_ROUTE_TABLE);
         assert_eq!(plan.fw_mark, DEFAULT_TUN_FW_MARK);
         assert_eq!(plan.bypass_fw_marks, vec![DEFAULT_TUN_FW_MARK]);
@@ -2313,10 +2919,17 @@ tun-routing:
             .unwrap()
             .expect("tun plan");
 
+        #[cfg(target_os = "macos")]
+        assert!(
+            is_valid_macos_utun_name(&plan.device),
+            "expected valid utunN device on macOS, got {}",
+            plan.device
+        );
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(plan.device, DEFAULT_TUN_DEVICE_NAME);
         assert_eq!(
             root["inbounds"][0]["name"].as_str(),
-            Some(DEFAULT_TUN_DEVICE_NAME)
+            Some(plan.device.as_str())
         );
         assert!(!plan.ipv6_enabled);
         assert!(!plan.intercept_dns);
@@ -2387,7 +3000,14 @@ tun-routing:
                 .expect("prepare tun template");
 
         let plan = prepared.tun_plan.expect("tun routing plan");
-        assert_eq!(plan.device, "sq-tun0");
+        #[cfg(target_os = "macos")]
+        assert!(
+            is_valid_macos_utun_name(&plan.device),
+            "expected valid utunN device on macOS, got {}",
+            plan.device
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(plan.device, DEFAULT_TUN_DEVICE_NAME);
         assert_eq!(plan.fw_mark, DEFAULT_TUN_FW_MARK);
 
         // Verify shadowquic outbounds received the injected fw_mark.
@@ -2486,6 +3106,72 @@ tun-routing:
         assert_eq!(
             root["outbounds"][0]["bind-interface"].as_str(),
             Some("Ethernet")
+        );
+    }
+
+    #[test]
+    fn macos_utun_name_and_system_output_parsers_work() {
+        assert!(is_valid_macos_utun_name("utun0"));
+        assert!(is_valid_macos_utun_name("utun8"));
+        assert!(is_valid_macos_utun_name("utun123"));
+        assert!(!is_valid_macos_utun_name("sq-tun0"));
+        assert!(!is_valid_macos_utun_name("utun"));
+        assert!(!is_valid_macos_utun_name("utun-1"));
+        assert!(!is_valid_macos_utun_name("tun0"));
+
+        let route_v4 = "\
+   route to: default
+destination: default
+       mask: default
+    gateway: 192.168.1.1
+  interface: en0
+      flags: <UP,GATEWAY,DONE,STATIC,PRCLONING,GLOBAL>
+";
+        assert_eq!(
+            parse_macos_route_get_output(route_v4),
+            (Some("en0".to_owned()), Some("192.168.1.1".to_owned()))
+        );
+
+        let route_v6 = "\
+   route to: default
+destination: default
+       mask: default
+    gateway: fe80::1%en0
+  interface: en0
+";
+        assert_eq!(
+            parse_macos_route_get_output(route_v6),
+            (Some("en0".to_owned()), Some("fe80::1%en0".to_owned()))
+        );
+
+        let order = "\
+An asterisk (*) denotes that a network service is disabled.
+(1) Wi-Fi
+(Hardware Port: Wi-Fi, Device: en0)
+
+(*) Disabled Ethernet
+(Hardware Port: Ethernet, Device: en3)
+
+(2) USB 10/100/1000 LAN
+(Hardware Port: USB 10/100/1000 LAN, Device: en5)
+";
+        assert_eq!(
+            parse_macos_service_for_device(order, "en0"),
+            Some("Wi-Fi".to_owned())
+        );
+        assert_eq!(parse_macos_service_for_device(order, "en3"), None);
+        assert_eq!(
+            parse_macos_service_for_device(order, "en5"),
+            Some("USB 10/100/1000 LAN".to_owned())
+        );
+
+        assert_eq!(
+            parse_macos_dns_servers_output("There aren't any DNS Servers set on Wi-Fi.\n"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            parse_macos_dns_servers_output("1.1.1.1\n2606:4700:4700::1111\n"),
+            vec!["1.1.1.1".to_owned(), "2606:4700:4700::1111".to_owned()]
         );
     }
 }
