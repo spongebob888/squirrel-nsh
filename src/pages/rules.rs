@@ -136,7 +136,7 @@ pub fn rules_page() -> impl IntoElement {
                             .child(
                                 text(SharedString::from(path.display().to_string()))
                                     .text_size(px(11.5))
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .truncate()
                                     .text_color(move || theme().muted_foreground),
                             )
@@ -158,7 +158,7 @@ pub fn rules_page() -> impl IntoElement {
                             .child(
                                 text(SharedString::from(err))
                                     .text_size(px(11.5))
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .text_color(move || {
                                         if is_warning {
                                             token_color("warning")
@@ -290,7 +290,7 @@ pub fn rules_page() -> impl IntoElement {
                                         .child(
                                             text(SharedString::from(db.path))
                                                 .text_size(px(11.5))
-                                                .font_family(move || mono_family())
+                                                .font_family(mono_family)
                                                 .text_color(move || theme().muted_foreground),
                                         ),
                                 )
@@ -391,7 +391,7 @@ pub fn rules_page() -> impl IntoElement {
                                                     .child(
                                                         text(SharedString::from(format!("{r}  ×")))
                                                             .text_size(px(11.0))
-                                                            .font_family(move || mono_family())
+                                                            .font_family(mono_family)
                                                             .text_color(move || theme().foreground),
                                                     )
                                             })),
@@ -449,14 +449,14 @@ pub fn rules_page() -> impl IntoElement {
                         .child(
                             text(SharedString::from(d.detail))
                                 .text_size(px(11.5))
-                                .font_family(move || mono_family())
+                                .font_family(mono_family)
                                 .truncate()
                                 .text_color(move || theme().foreground),
                         )
                         .child(
                             text(SharedString::from(d.bind_addr))
                                 .text_size(px(11.0))
-                                .font_family(move || mono_family())
+                                .font_family(mono_family)
                                 .text_color(move || theme().muted_foreground),
                         )
                 }))

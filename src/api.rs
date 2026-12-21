@@ -5,7 +5,7 @@ use futures_util::StreamExt;
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, StatusCode};
 use hyper_util::{client::legacy::Client, rt::TokioExecutor};
-use percent_encoding::{ AsciiSet, CONTROLS, utf8_percent_encode };
+use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -85,7 +85,9 @@ async fn http_json(
     timeout: Duration,
 ) -> Result<(StatusCode, Value), String> {
     let client: Client<_, Full<Bytes>> = Client::builder(TokioExecutor::new()).build_http();
-    let payload = body.map(|s| Bytes::from(s.into_bytes())).unwrap_or_default();
+    let payload = body
+        .map(|s| Bytes::from(s.into_bytes()))
+        .unwrap_or_default();
 
     let mut builder = Request::builder().method(method).uri(url);
     if !secret.is_empty() {
@@ -279,9 +281,19 @@ pub async fn select_outbound_member(
     member_tag: &str,
 ) -> Result<(), String> {
     let base = normalize_api_base(api_base)?;
-    let url = format!("{base}/outbounds/{}/selection", encode_segment(selector_tag));
+    let url = format!(
+        "{base}/outbounds/{}/selection",
+        encode_segment(selector_tag)
+    );
     let body = json!({ "selected": member_tag }).to_string();
-    let (status, val) = http_json(Method::PUT, &url, secret, Some(body), Duration::from_secs(5)).await?;
+    let (status, val) = http_json(
+        Method::PUT,
+        &url,
+        secret,
+        Some(body),
+        Duration::from_secs(5),
+    )
+    .await?;
     check_api_status(status, &val)
 }
 
@@ -296,7 +308,10 @@ pub async fn probe_outbound(
 ) -> Result<ProbeResult, String> {
     let trimmed = probe_url.trim();
     if !trimmed.starts_with("http://") {
-        return Err("ShadowQUIC probes require an http:// URL (HTTPS is not supported by /probe)".to_owned());
+        return Err(
+            "ShadowQUIC probes require an http:// URL (HTTPS is not supported by /probe)"
+                .to_owned(),
+        );
     }
     let base = normalize_api_base(api_base)?;
     let url = format!("{base}/outbounds/{}/probe", encode_segment(outbound_tag));
@@ -315,12 +330,13 @@ pub async fn probe_outbound(
     )
     .await?;
 
-    if status.is_success() || status == StatusCode::BAD_GATEWAY || status == StatusCode::GATEWAY_TIMEOUT {
-        if let Ok(parsed) = serde_json::from_value::<ProbeResult>(val.clone())
-            && !parsed.status.is_empty()
-        {
-            return Ok(parsed);
-        }
+    if (status.is_success()
+        || status == StatusCode::BAD_GATEWAY
+        || status == StatusCode::GATEWAY_TIMEOUT)
+        && let Ok(parsed) = serde_json::from_value::<ProbeResult>(val.clone())
+        && !parsed.status.is_empty()
+    {
+        return Ok(parsed);
     }
     check_api_status(status, &val)?;
     serde_json::from_value::<ProbeResult>(val).map_err(|e| format!("Invalid probe response: {e}"))
@@ -364,7 +380,11 @@ pub async fn add_custom_database_rule(
             encode_segment(list_name)
         )
     };
-    let method = if list_exists { Method::POST } else { Method::PUT };
+    let method = if list_exists {
+        Method::POST
+    } else {
+        Method::PUT
+    };
     let body = json!({ "rules": [rule.trim()] }).to_string();
     let (status, val) = http_json(method, &url, secret, Some(body), Duration::from_secs(5)).await?;
     check_api_status(status, &val)
@@ -385,8 +405,14 @@ pub async fn remove_custom_database_rule(
         encode_segment(list_name)
     );
     let body = json!({ "rules": [rule] }).to_string();
-    let (status, val) =
-        http_json(Method::DELETE, &url, secret, Some(body), Duration::from_secs(5)).await?;
+    let (status, val) = http_json(
+        Method::DELETE,
+        &url,
+        secret,
+        Some(body),
+        Duration::from_secs(5),
+    )
+    .await?;
     check_api_status(status, &val)
 }
 

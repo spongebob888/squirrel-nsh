@@ -19,8 +19,8 @@ use crate::{
     models::NavTab,
     pages::{
         activity::activity_page, connections::connections_page, policy::policy_page,
-        profiles::profiles_page, requests::requests_page, rules::rules_page, sidebar::surge_sidebar,
-        tools::tools_page,
+        profiles::profiles_page, requests::requests_page, rules::rules_page,
+        sidebar::surge_sidebar, tools::tools_page,
     },
     store::{AppStore, NoticeTone, use_store},
     ui::{BtnVariant, action_btn, icon_btn, icons, token_color},
@@ -89,11 +89,10 @@ pub fn app_shell_with_init(
                 .child(top_workspace_header())
                 .child(notice_strip())
                 .child(
-                    scroll().flex_1().child(
-                        view()
-                            .w_full()
-                            .p(px(20.0))
-                            .child(dynamic(move || match store.active_tab.get() {
+                    scroll()
+                        .flex_1()
+                        .child(view().w_full().p(px(20.0)).child(dynamic(move || {
+                            match store.active_tab.get() {
                                 NavTab::Activity => activity_page().into_element(),
                                 NavTab::Connections => connections_page().into_element(),
                                 NavTab::Requests => requests_page().into_element(),
@@ -101,8 +100,8 @@ pub fn app_shell_with_init(
                                 NavTab::Rules => rules_page().into_element(),
                                 NavTab::Profiles => profiles_page().into_element(),
                                 NavTab::Tools => tools_page().into_element(),
-                            })),
-                    ),
+                            }
+                        }))),
                 ),
         )
 }

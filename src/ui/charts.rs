@@ -42,9 +42,9 @@ pub fn throughput_canvas(
             return p;
         }
 
-        let max_rate = data
-            .iter()
-            .fold(1024.0_f64, |acc, s| acc.max(s.download_bps).max(s.upload_bps));
+        let max_rate = data.iter().fold(1024.0_f64, |acc, s| {
+            acc.max(s.download_bps).max(s.upload_bps)
+        });
         let top_headroom = (max_rate * 1.15) as f32;
         let pad_top = 6.0_f32;
         let pad_bot = 4.0_f32;

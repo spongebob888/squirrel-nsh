@@ -41,26 +41,19 @@ pub fn connections_page() -> impl IntoElement {
                                         .text_color(move || theme().muted_foreground),
                                 )
                                 .child(
-                                    styled_input(
-                                        store.conn_filter_query,
-                                        "Filter…",
-                                        false,
-                                        false,
-                                    )
-                                    .w(px(280.0)),
+                                    styled_input(store.conn_filter_query, "Filter…", false, false)
+                                        .w(px(280.0)),
                                 ),
                         )
-                        .child(
-                            view().w(px(180.0)).child(segmented_pills(
-                                vec![("all", "All"), ("tcp", "TCP"), ("udp", "UDP")],
-                                move || match store.conn_filter_proto.get().as_str() {
-                                    "tcp" => "tcp",
-                                    "udp" => "udp",
-                                    _ => "all",
-                                },
-                                move |p| store.conn_filter_proto.set(p.to_owned()),
-                            )),
-                        ),
+                        .child(view().w(px(180.0)).child(segmented_pills(
+                            vec![("all", "All"), ("tcp", "TCP"), ("udp", "UDP")],
+                            move || match store.conn_filter_proto.get().as_str() {
+                                "tcp" => "tcp",
+                                "udp" => "udp",
+                                _ => "all",
+                            },
+                            move |p| store.conn_filter_proto.set(p.to_owned()),
+                        ))),
                 )
                 .child(
                     text(move || {
@@ -73,7 +66,7 @@ pub fn connections_page() -> impl IntoElement {
                         ))
                     })
                     .text_size(px(12.0))
-                    .font_family(move || mono_family())
+                    .font_family(mono_family)
                     .tabular_nums()
                     .text_color(move || theme().muted_foreground),
                 ),
@@ -141,7 +134,7 @@ pub fn connections_page() -> impl IntoElement {
                                 })
                                 .collect();
 
-                            filtered.sort_by(|a, b| b.total_bytes().cmp(&a.total_bytes()));
+                            filtered.sort_by_key(|c| std::cmp::Reverse(c.total_bytes()));
 
                             if filtered.is_empty() {
                                 return vec![
@@ -176,10 +169,8 @@ pub fn connections_page() -> impl IntoElement {
                                     let is_sel = selected_id.as_deref() == Some(id_key.as_str());
                                     let is_udp = conn.protocol.eq_ignore_ascii_case("udp");
                                     let dst = conn.display_destination();
-                                    let sniff_proto = conn
-                                        .sniffer
-                                        .as_ref()
-                                        .and_then(|s| s.protocol.clone());
+                                    let sniff_proto =
+                                        conn.sniffer.as_ref().and_then(|s| s.protocol.clone());
                                     let route = format!(
                                         "{} → {}",
                                         conn.inbound.as_deref().unwrap_or("?"),
@@ -249,7 +240,7 @@ pub fn connections_page() -> impl IntoElement {
                                                 .child(
                                                     text(SharedString::from(dst))
                                                         .text_size(px(12.0))
-                                                        .font_family(move || mono_family())
+                                                        .font_family(mono_family)
                                                         .truncate()
                                                         .text_color(move || theme().foreground),
                                                 )
@@ -271,14 +262,14 @@ pub fn connections_page() -> impl IntoElement {
                                                 .w(px(160.0))
                                                 .text_size(px(11.5))
                                                 .truncate()
-                                                .font_family(move || mono_family())
+                                                .font_family(mono_family)
                                                 .text_color(move || theme().muted_foreground),
                                         )
                                         .child(
                                             text(SharedString::from(first_resp))
                                                 .w(px(76.0))
                                                 .text_size(px(11.5))
-                                                .font_family(move || mono_family())
+                                                .font_family(mono_family)
                                                 .tabular_nums()
                                                 .text_color(move || theme().muted_foreground),
                                         )
@@ -286,7 +277,7 @@ pub fn connections_page() -> impl IntoElement {
                                             text(SharedString::from(traffic))
                                                 .w(px(136.0))
                                                 .text_size(px(11.5))
-                                                .font_family(move || mono_family())
+                                                .font_family(mono_family)
                                                 .tabular_nums()
                                                 .text_color(move || theme().foreground),
                                         )
@@ -294,7 +285,7 @@ pub fn connections_page() -> impl IntoElement {
                                             text(SharedString::from(age))
                                                 .w(px(74.0))
                                                 .text_size(px(11.5))
-                                                .font_family(move || mono_family())
+                                                .font_family(mono_family)
                                                 .tabular_nums()
                                                 .text_color(move || theme().muted_foreground),
                                         )
@@ -433,7 +424,7 @@ fn kv_row(k: &'static str, v: String) -> View {
         .child(
             text(SharedString::from(v))
                 .text_size(px(11.5))
-                .font_family(move || mono_family())
+                .font_family(mono_family)
                 .selectable(true)
                 .text_color(move || theme().foreground),
         )

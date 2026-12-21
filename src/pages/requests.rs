@@ -41,36 +41,29 @@ pub fn requests_page() -> impl IntoElement {
                                         .text_color(move || theme().muted_foreground),
                                 )
                                 .child(
-                                    styled_input(
-                                        store.log_filter_query,
-                                        "Search…",
-                                        false,
-                                        false,
-                                    )
-                                    .w(px(240.0)),
+                                    styled_input(store.log_filter_query, "Search…", false, false)
+                                        .w(px(240.0)),
                                 ),
                         )
-                        .child(
-                            view().w(px(310.0)).child(segmented_pills(
-                                vec![
-                                    ("ALL", "All"),
-                                    ("ERROR", "Err"),
-                                    ("WARN", "Warn"),
-                                    ("INFO", "Info"),
-                                    ("DEBUG", "Dbg"),
-                                    ("TRACE", "Trace"),
-                                ],
-                                move || match store.log_filter_level.get().as_str() {
-                                    "ERROR" => "ERROR",
-                                    "WARN" => "WARN",
-                                    "INFO" => "INFO",
-                                    "DEBUG" => "DEBUG",
-                                    "TRACE" => "TRACE",
-                                    _ => "ALL",
-                                },
-                                move |lvl| store.log_filter_level.set(lvl.to_owned()),
-                            )),
-                        ),
+                        .child(view().w(px(310.0)).child(segmented_pills(
+                            vec![
+                                ("ALL", "All"),
+                                ("ERROR", "Err"),
+                                ("WARN", "Warn"),
+                                ("INFO", "Info"),
+                                ("DEBUG", "Dbg"),
+                                ("TRACE", "Trace"),
+                            ],
+                            move || match store.log_filter_level.get().as_str() {
+                                "ERROR" => "ERROR",
+                                "WARN" => "WARN",
+                                "INFO" => "INFO",
+                                "DEBUG" => "DEBUG",
+                                "TRACE" => "TRACE",
+                                _ => "ALL",
+                            },
+                            move |lvl| store.log_filter_level.set(lvl.to_owned()),
+                        ))),
                 )
                 .child(
                     view()
@@ -243,14 +236,15 @@ pub fn requests_page() -> impl IntoElement {
                                             text(SharedString::from(rec.timestamp))
                                                 .w(px(76.0))
                                                 .text_size(px(11.0))
-                                                .font_family(move || mono_family())
+                                                .font_family(mono_family)
                                                 .tabular_nums()
                                                 .text_color(move || theme().muted_foreground),
                                         )
                                         .child(
-                                            view()
-                                                .w(px(54.0))
-                                                .child(pill_badge(SharedString::from(rec.level), tone)),
+                                            view().w(px(54.0)).child(pill_badge(
+                                                SharedString::from(rec.level),
+                                                tone,
+                                            )),
                                         )
                                         .when_some(rec.req_id, |b, rid| {
                                             b.child(pill_badge(
@@ -262,7 +256,7 @@ pub fn requests_page() -> impl IntoElement {
                                             text(SharedString::from(rec.message))
                                                 .flex_1()
                                                 .text_size(px(11.5))
-                                                .font_family(move || mono_family())
+                                                .font_family(mono_family)
                                                 .truncate()
                                                 .text_color(move || theme().foreground),
                                         )
@@ -310,14 +304,14 @@ pub fn requests_page() -> impl IntoElement {
                                     rec.level, rec.target
                                 )))
                                 .text_size(px(11.5))
-                                .font_family(move || mono_family())
+                                .font_family(mono_family)
                                 .text_color(move || theme().primary),
                             )
                             .when(!rec.event.is_empty(), |v| {
                                 v.child(
                                     text(SharedString::from(rec.event))
                                         .text_size(px(11.5))
-                                        .font_family(move || mono_family())
+                                        .font_family(mono_family)
                                         .text_color(move || theme().muted_foreground),
                                 )
                             })
@@ -335,7 +329,7 @@ pub fn requests_page() -> impl IntoElement {
                                         .child(
                                             text(SharedString::from(rec.spans_summary))
                                                 .text_size(px(11.0))
-                                                .font_family(move || mono_family())
+                                                .font_family(mono_family)
                                                 .selectable(true)
                                                 .text_color(move || theme().foreground),
                                         ),
@@ -359,7 +353,7 @@ pub fn requests_page() -> impl IntoElement {
                                             .child(
                                                 text(SharedString::from(rec.raw_fields))
                                                     .text_size(px(11.0))
-                                                    .font_family(move || mono_family())
+                                                    .font_family(mono_family)
                                                     .selectable(true)
                                                     .text_color(move || theme().foreground),
                                             ),

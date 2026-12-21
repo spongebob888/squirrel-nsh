@@ -13,9 +13,7 @@ use crate::{
         poll_runtime_snapshot, probe_outbound, remove_custom_database_rule, select_outbound_member,
         stream_live_logs,
     },
-    engine::{
-        check_embedded_health, start_embedded_core_with_options, stop_embedded_core,
-    },
+    engine::{check_embedded_health, start_embedded_core_with_options, stop_embedded_core},
     models::{
         AppearanceMode, BackendMode, CustomRuleList, EnginePhase, LogRecord, NavTab, OutboundMode,
         ParsedProfileSummary, ProbeResult, ProfileIndex, ProfileMeta, RemoteUserStatRow,
@@ -234,7 +232,7 @@ impl AppStore {
     fn spawn_task(&self, future: impl std::future::Future<Output = ()> + 'static) {
         let owner = self.root_owner;
         owner.run(|| {
-            let _ = spawn(future);
+            drop(spawn(future));
         });
     }
 
@@ -409,11 +407,8 @@ impl AppStore {
         let root = self.storage_root.get_untracked();
         match resolve_app_path(raw_path, &root) {
             Ok(resolved) => {
-                let same_path = self
-                    .router_script_resolved_path
-                    .get_untracked()
-                    .as_ref()
-                    == Some(&resolved);
+                let same_path =
+                    self.router_script_resolved_path.get_untracked().as_ref() == Some(&resolved);
                 if !force_reload && same_path {
                     return;
                 }
@@ -442,10 +437,7 @@ impl AppStore {
         match std::fs::read_to_string(path) {
             Ok(content) => {
                 if content.len() > 1024 * 1024 {
-                    let msg = format!(
-                        "Router script '{}' exceeds 1 MiB limit.",
-                        path.display()
-                    );
+                    let msg = format!("Router script '{}' exceeds 1 MiB limit.", path.display());
                     self.router_script_resolved_path.set(None);
                     self.router_script_saved.set(String::new());
                     self.router_script_draft.set(SharedString::default());
@@ -522,10 +514,7 @@ impl AppStore {
             && !parent.as_os_str().is_empty()
             && let Err(e) = std::fs::create_dir_all(parent)
         {
-            let msg = format!(
-                "Failed to create directory for '{}': {e}",
-                path.display()
-            );
+            let msg = format!("Failed to create directory for '{}': {e}", path.display());
             self.router_script_error.set(Some(msg.clone()));
             self.notify(NoticeTone::Danger, msg);
             return false;
@@ -589,7 +578,10 @@ impl AppStore {
                 .clone()
                 .unwrap_or_else(|| "Invalid YAML configuration".to_owned());
             self.parsed_summary.set(summary);
-            self.notify(NoticeTone::Danger, format!("Cannot save invalid YAML: {msg}"));
+            self.notify(
+                NoticeTone::Danger,
+                format!("Cannot save invalid YAML: {msg}"),
+            );
             return false;
         }
 
@@ -686,10 +678,7 @@ impl AppStore {
     pub fn delete_active_profile(&self) {
         let mut idx = self.profile_index.get_untracked();
         if idx.profiles.len() <= 1 {
-            self.notify(
-                NoticeTone::Warning,
-                "At least one profile must remain.",
-            );
+            self.notify(NoticeTone::Warning, "At least one profile must remain.");
             return;
         }
         let deleted_id = idx.selected_id.clone();
@@ -785,7 +774,9 @@ impl AppStore {
                     }
                 }
                 Ok(None) => {}
-                Err(e) => store.notify(NoticeTone::Warning, format!("File dialog unavailable: {e}")),
+                Err(e) => {
+                    store.notify(NoticeTone::Warning, format!("File dialog unavailable: {e}"))
+                }
             }
         });
     }
@@ -796,10 +787,7 @@ impl AppStore {
         let content = self.yaml_draft.get_untracked().to_string();
         let suggested = format!(
             "{}.yaml",
-            self.active_profile()
-                .name
-                .to_lowercase()
-                .replace(' ', "-")
+            self.active_profile().name.to_lowercase().replace(' ', "-")
         );
         let save = pick_save_path(
             SaveDialog::new()
@@ -812,12 +800,17 @@ impl AppStore {
                 Ok(Some(path)) => match std::fs::write(&path, content) {
                     Ok(()) => store.notify(
                         NoticeTone::Success,
-                        format!("Exported profile (including credentials) to {}.", path.display()),
+                        format!(
+                            "Exported profile (including credentials) to {}.",
+                            path.display()
+                        ),
                     ),
                     Err(e) => store.notify(NoticeTone::Danger, format!("Export failed: {e}")),
                 },
                 Ok(None) => {}
-                Err(e) => store.notify(NoticeTone::Warning, format!("Save dialog unavailable: {e}")),
+                Err(e) => {
+                    store.notify(NoticeTone::Warning, format!("Save dialog unavailable: {e}"))
+                }
             }
         });
     }
@@ -846,12 +839,18 @@ impl AppStore {
                 Ok(Some(path)) => match std::fs::write(&path, payload) {
                     Ok(()) => store.notify(
                         NoticeTone::Success,
-                        format!("Exported {} log records to {}.", records.len(), path.display()),
+                        format!(
+                            "Exported {} log records to {}.",
+                            records.len(),
+                            path.display()
+                        ),
                     ),
                     Err(e) => store.notify(NoticeTone::Danger, format!("Log export failed: {e}")),
                 },
                 Ok(None) => {}
-                Err(e) => store.notify(NoticeTone::Warning, format!("Save dialog unavailable: {e}")),
+                Err(e) => {
+                    store.notify(NoticeTone::Warning, format!("Save dialog unavailable: {e}"))
+                }
             }
         });
     }
@@ -929,9 +928,12 @@ impl AppStore {
                                 "INFO",
                                 "shadowquic::core",
                                 if api_url.is_empty() {
-                                    "ShadowQUIC core started (REST API disabled in profile)".to_owned()
+                                    "ShadowQUIC core started (REST API disabled in profile)"
+                                        .to_owned()
                                 } else {
-                                    format!("ShadowQUIC core started — telemetry bound at {api_url}")
+                                    format!(
+                                        "ShadowQUIC core started — telemetry bound at {api_url}"
+                                    )
                                 },
                             );
                             if let Some(ref tun) = info.tun_routing {
@@ -963,7 +965,12 @@ impl AppStore {
                                 store.notify(NoticeTone::Success, "ShadowQUIC engine is active.");
                             }
                             if !api_url.is_empty() {
-                                store.launch_telemetry_workers(epoch, api_url, info.api_secret, true);
+                                store.launch_telemetry_workers(
+                                    epoch,
+                                    api_url,
+                                    info.api_secret,
+                                    true,
+                                );
                             }
                         }
                         Ok(Err(err)) => {
@@ -1126,7 +1133,11 @@ impl AppStore {
                             if poll_store.session_epoch.get_untracked() == epoch {
                                 poll_store.active_tun_routing.set(None);
                                 poll_store.phase.set(EnginePhase::Error(crash_err.clone()));
-                                poll_store.push_local_log("ERROR", "shadowquic::core", crash_err.clone());
+                                poll_store.push_local_log(
+                                    "ERROR",
+                                    "shadowquic::core",
+                                    crash_err.clone(),
+                                );
                                 poll_store.notify(NoticeTone::Danger, crash_err);
                             }
                             break;
@@ -1236,7 +1247,11 @@ impl AppStore {
                         .iter()
                         .any(|o| &o.tag == *m && o.kind == "direct")
                 })
-                .or_else(|| sel.members.iter().find(|m| m.eq_ignore_ascii_case("direct")))
+                .or_else(|| {
+                    sel.members
+                        .iter()
+                        .find(|m| m.eq_ignore_ascii_case("direct"))
+                })
                 .cloned(),
             OutboundMode::Proxy => sel
                 .members
@@ -1264,7 +1279,8 @@ impl AppStore {
 
         // Update YAML draft/saved if stopped or clean so profile remembers choice
         let current_yaml = self.yaml_draft.get_untracked();
-        if let Some(updated) = update_selector_in_yaml(current_yaml.as_str(), &selector_tag, &member_tag)
+        if let Some(updated) =
+            update_selector_in_yaml(current_yaml.as_str(), &selector_tag, &member_tag)
         {
             let was_clean = !self.yaml_dirty.get_untracked();
             self.update_yaml_draft(SharedString::from(updated.clone()));
@@ -1403,7 +1419,8 @@ impl AppStore {
         if self.paused_logs_snapshot.get_untracked().is_some() {
             self.paused_logs_snapshot.set(None);
         } else {
-            self.paused_logs_snapshot.set(Some(self.logs.get_untracked()));
+            self.paused_logs_snapshot
+                .set(Some(self.logs.get_untracked()));
         }
     }
 
@@ -1427,17 +1444,20 @@ impl AppStore {
         let store = *self;
         self.spawn_task(async move {
             let t = db_tag.clone();
-            let res = background(async move {
-                fetch_custom_database_rules(&api_base, &secret, &t).await
-            })
-            .await;
+            let res =
+                background(
+                    async move { fetch_custom_database_rules(&api_base, &secret, &t).await },
+                )
+                .await;
             match res {
                 Ok(Ok(lists)) => {
                     store.custom_db_rules.update(|m| {
                         m.insert(db_tag, lists);
                     });
                 }
-                Ok(Err(e)) => store.notify(NoticeTone::Danger, format!("Database query failed: {e}")),
+                Ok(Err(e)) => {
+                    store.notify(NoticeTone::Danger, format!("Database query failed: {e}"))
+                }
                 Err(_) => {}
             }
         });
@@ -1454,14 +1474,21 @@ impl AppStore {
             return;
         }
         if !self.phase.get_untracked().is_running() {
-            self.notify(NoticeTone::Warning, "Start ShadowQUIC first to edit live database rules.");
+            self.notify(
+                NoticeTone::Warning,
+                "Start ShadowQUIC first to edit live database rules.",
+            );
             return;
         }
         let exists = self
             .custom_db_rules
             .get_untracked()
             .get(&db_tag)
-            .is_some_and(|lists| lists.iter().any(|l| l.name.eq_ignore_ascii_case(&trimmed_list)));
+            .is_some_and(|lists| {
+                lists
+                    .iter()
+                    .any(|l| l.name.eq_ignore_ascii_case(&trimmed_list))
+            });
 
         let api_base = self.active_api_base.get_untracked();
         let secret = self.active_api_secret.get_untracked();
@@ -1538,8 +1565,15 @@ impl AppStore {
 
         self.spawn_task(async move {
             let res = background(async move {
-                run_admin_operation(&yaml, &root, &outbound_tag, &operation, &username, &password)
-                    .await
+                run_admin_operation(
+                    &yaml,
+                    &root,
+                    &outbound_tag,
+                    &operation,
+                    &username,
+                    &password,
+                )
+                .await
             })
             .await;
             store.admin_busy.set(false);

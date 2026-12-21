@@ -56,26 +56,24 @@ pub fn tools_page() -> impl IntoElement {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(move || theme().foreground),
                         )
-                        .child(
-                            view().w(px(220.0)).child(segmented_pills(
-                                vec![
-                                    (BackendMode::Embedded, "Embedded"),
-                                    (BackendMode::ExternalApi, "External"),
-                                ],
-                                move || store.backend_mode.get(),
-                                move |next_mode| {
-                                    if store.phase.get_untracked().is_running() {
-                                        store.notify(
-                                            NoticeTone::Warning,
-                                            "Stop the active session before switching backend.",
-                                        );
-                                        return;
-                                    }
-                                    store.backend_mode.set(next_mode);
-                                    store.persist_preferences();
-                                },
-                            )),
-                        ),
+                        .child(view().w(px(220.0)).child(segmented_pills(
+                            vec![
+                                (BackendMode::Embedded, "Embedded"),
+                                (BackendMode::ExternalApi, "External"),
+                            ],
+                            move || store.backend_mode.get(),
+                            move |next_mode| {
+                                if store.phase.get_untracked().is_running() {
+                                    store.notify(
+                                        NoticeTone::Warning,
+                                        "Stop the active session before switching backend.",
+                                    );
+                                    return;
+                                }
+                                store.backend_mode.set(next_mode);
+                                store.persist_preferences();
+                            },
+                        ))),
                 )
                 .child(when(
                     move || store.backend_mode.get() == BackendMode::ExternalApi,
@@ -99,13 +97,8 @@ pub fn tools_page() -> impl IntoElement {
                                 .flex_1(),
                             )
                             .child(
-                                styled_input(
-                                    store.external_api_secret,
-                                    "Secret",
-                                    true,
-                                    true,
-                                )
-                                .w(px(200.0)),
+                                styled_input(store.external_api_secret, "Secret", true, true)
+                                    .w(px(200.0)),
                             )
                             .child(icon_btn(
                                 icons::ICON_PLAY,
@@ -118,11 +111,7 @@ pub fn tools_page() -> impl IntoElement {
                 )),
         )
         // 2. Remote ShadowQUIC / SunnyQUIC Server Administration
-        .child(section_heading_icon(
-            Some(icons::ICON_USERS),
-            "ADMIN",
-            None,
-        ))
+        .child(section_heading_icon(Some(icons::ICON_USERS), "ADMIN", None))
         .child(
             surface_card()
                 .p(px(14.0))
@@ -305,7 +294,7 @@ pub fn tools_page() -> impl IntoElement {
                                         users.join(", ")
                                     )))
                                     .text_size(px(12.0))
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .text_color(move || theme().foreground),
                                 )
                                 .into_element(),
@@ -326,7 +315,7 @@ pub fn tools_page() -> impl IntoElement {
                                         s.username, s.conn_num, s.tcp_conns, s.udp_conns
                                     )))
                                     .text_size(px(12.0))
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .text_color(move || theme().foreground),
                                 )
                                 .child(
@@ -338,7 +327,7 @@ pub fn tools_page() -> impl IntoElement {
                                         format_bytes(s.udp_recv)
                                     )))
                                     .text_size(px(11.5))
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .tabular_nums()
                                     .text_color(move || theme().muted_foreground),
                                 )
@@ -379,17 +368,15 @@ pub fn tools_page() -> impl IntoElement {
                                         .text_color(move || theme().foreground),
                                 ),
                         )
-                        .child(
-                            view().w(px(220.0)).child(segmented_pills(
-                                vec![
-                                    (AppearanceMode::System, "Auto"),
-                                    (AppearanceMode::Light, "Light"),
-                                    (AppearanceMode::Dark, "Dark"),
-                                ],
-                                move || store.appearance.get(),
-                                move |mode| store.apply_appearance(mode, true),
-                            )),
-                        ),
+                        .child(view().w(px(220.0)).child(segmented_pills(
+                            vec![
+                                (AppearanceMode::System, "Auto"),
+                                (AppearanceMode::Light, "Light"),
+                                (AppearanceMode::Dark, "Dark"),
+                            ],
+                            move || store.appearance.get(),
+                            move |mode| store.apply_appearance(mode, true),
+                        ))),
                 )
                 .child(
                     view()
@@ -412,13 +399,11 @@ pub fn tools_page() -> impl IntoElement {
                                         .text_color(move || theme().foreground),
                                 ),
                         )
-                        .child(
-                            view().w(px(220.0)).child(segmented_pills(
-                                vec![(1000_u64, "1s"), (2000_u64, "2s"), (5000_u64, "5s")],
-                                move || store.poll_interval_ms.get(),
-                                move |ms| store.poll_interval_ms.set(ms),
-                            )),
-                        ),
+                        .child(view().w(px(220.0)).child(segmented_pills(
+                            vec![(1000_u64, "1s"), (2000_u64, "2s"), (5000_u64, "5s")],
+                            move || store.poll_interval_ms.get(),
+                            move |ms| store.poll_interval_ms.set(ms),
+                        ))),
                 )
                 .child(
                     view()
@@ -441,13 +426,11 @@ pub fn tools_page() -> impl IntoElement {
                                         .text_color(move || theme().foreground),
                                 ),
                         )
-                        .child(
-                            view().w(px(220.0)).child(segmented_pills(
-                                vec![(true, "Auto"), (false, "Off")],
-                                move || store.tun_auto_route.get(),
-                                move |enabled| store.set_tun_auto_route(enabled),
-                            )),
-                        ),
+                        .child(view().w(px(220.0)).child(segmented_pills(
+                            vec![(true, "Auto"), (false, "Off")],
+                            move || store.tun_auto_route.get(),
+                            move |enabled| store.set_tun_auto_route(enabled),
+                        ))),
                 )
                 .child(
                     view()
@@ -483,7 +466,7 @@ pub fn tools_page() -> impl IntoElement {
                                                 )
                                             })
                                             .text_size(px(10.5))
-                                            .font_family(move || mono_family())
+                                            .font_family(mono_family)
                                             .text_color(move || theme().muted_foreground),
                                         ),
                                 ),

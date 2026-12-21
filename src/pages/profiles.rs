@@ -121,11 +121,8 @@ pub fn profiles_page() -> impl IntoElement {
                     let idx = store.profile_index.get();
                     let selected_id = idx.selected_id.clone();
 
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(px(8.0))
-                        .children(idx.profiles.into_iter().map(|prof| {
+                    view().flex_row().flex_wrap().gap(px(8.0)).children(
+                        idx.profiles.into_iter().map(|prof| {
                             let is_sel = prof.id == selected_id;
                             let pid = prof.id.clone();
 
@@ -153,18 +150,13 @@ pub fn profiles_page() -> impl IntoElement {
                                     }
                                 })
                                 .on_press(move || store.select_profile(&pid))
-                                .child(
-                                    view()
-                                        .size(px(7.0))
-                                        .rounded_full()
-                                        .bg(move || {
-                                            if is_sel {
-                                                theme().primary
-                                            } else {
-                                                theme().muted_foreground.opacity(0.4)
-                                            }
-                                        }),
-                                )
+                                .child(view().size(px(7.0)).rounded_full().bg(move || {
+                                    if is_sel {
+                                        theme().primary
+                                    } else {
+                                        theme().muted_foreground.opacity(0.4)
+                                    }
+                                }))
                                 .child(
                                     text(SharedString::from(prof.name))
                                         .text_size(px(12.5))
@@ -175,7 +167,8 @@ pub fn profiles_page() -> impl IntoElement {
                                         })
                                         .text_color(move || theme().foreground),
                                 )
-                        }))
+                        }),
+                    )
                 })),
         )
         // 2. Rename & Remote Subscription URL Card
@@ -194,9 +187,7 @@ pub fn profiles_page() -> impl IntoElement {
                             icons::icon(icons::ICON_PENCIL, 14.0)
                                 .text_color(move || theme().muted_foreground),
                         )
-                        .child(
-                            styled_input(rename_input, "Name", false, false).w(px(190.0)),
-                        )
+                        .child(styled_input(rename_input, "Name", false, false).w(px(190.0)))
                         .child(icon_btn(
                             icons::ICON_CHECK,
                             "Rename",
@@ -216,13 +207,8 @@ pub fn profiles_page() -> impl IntoElement {
                                 .text_color(move || theme().muted_foreground),
                         )
                         .child(
-                            styled_input(
-                                sub_url_input,
-                                "https://…/profile.yaml",
-                                false,
-                                true,
-                            )
-                            .flex_1(),
+                            styled_input(sub_url_input, "https://…/profile.yaml", false, true)
+                                .flex_1(),
                         )
                         .child(icon_btn(
                             icons::ICON_DOWNLOAD,
@@ -260,15 +246,9 @@ pub fn profiles_page() -> impl IntoElement {
                                 )
                                 .child(dynamic(move || {
                                     if store.parsed_summary.get().valid {
-                                        pill_badge(
-                                            SharedString::from("VALID"),
-                                            BadgeTone::Success,
-                                        )
+                                        pill_badge(SharedString::from("VALID"), BadgeTone::Success)
                                     } else {
-                                        pill_badge(
-                                            SharedString::from("INVALID"),
-                                            BadgeTone::Danger,
-                                        )
+                                        pill_badge(SharedString::from("INVALID"), BadgeTone::Danger)
                                     }
                                 }))
                                 .child(when(
@@ -330,7 +310,7 @@ pub fn profiles_page() -> impl IntoElement {
                             .child(
                                 text(SharedString::from(err))
                                     .text_size(px(11.5))
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .text_color(move || token_color("danger")),
                             )
                     })

@@ -25,7 +25,9 @@ fn main() {
 
     #[cfg(target_os = "windows")]
     {
-        use nsh_platform_windows::{AppOptions, AppSource, Appearance, Limits, run_app, set_ui_sets};
+        use nsh_platform_windows::{
+            AppOptions, AppSource, Appearance, Limits, run_app, set_ui_sets,
+        };
         use windows::Win32::System::Console::SetConsoleCtrlHandler;
         use windows::core::BOOL;
 

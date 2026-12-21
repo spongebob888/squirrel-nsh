@@ -72,15 +72,17 @@ pub fn materialize_dll(dir: &Path, dll_bytes: &[u8]) -> Result<PathBuf, String> 
     }
 
     let tmp_path = dir.join(format!("wintun.dll.tmp.{}", std::process::id()));
-    fs::write(&tmp_path, dll_bytes)
-        .map_err(|e| format!("Failed writing temporary Wintun DLL '{}': {e}", tmp_path.display()))?;
+    fs::write(&tmp_path, dll_bytes).map_err(|e| {
+        format!(
+            "Failed writing temporary Wintun DLL '{}': {e}",
+            tmp_path.display()
+        )
+    })?;
 
     if let Err(rename_err) = fs::rename(&tmp_path, &dll_path) {
         let _ = fs::remove_file(&tmp_path);
         // On Windows, `rename` fails if the destination already exists; replace directly unless locked.
-        if dll_path.exists()
-            && fs::read(&dll_path).is_ok_and(|existing| existing == dll_bytes)
-        {
+        if dll_path.exists() && fs::read(&dll_path).is_ok_and(|existing| existing == dll_bytes) {
             return Ok(dll_path);
         }
         fs::write(&dll_path, dll_bytes).map_err(|write_err| {

@@ -93,9 +93,7 @@ pub fn latency_pill(probe: Option<&ProbeResult>, is_probing: bool) -> View {
         Some(p) if p.status == "timeout" => {
             pill_badge(SharedString::from("Timeout"), BadgeTone::Danger)
         }
-        Some(p) if !p.status.is_empty() => {
-            pill_badge(SharedString::from("Err"), BadgeTone::Danger)
-        }
+        Some(p) if !p.status.is_empty() => pill_badge(SharedString::from("Err"), BadgeTone::Danger),
         _ => pill_badge(SharedString::from("—"), BadgeTone::Neutral),
     }
 }
@@ -244,7 +242,7 @@ pub fn quic_outbound_stats_tooltip(store: AppStore, outbound: OutboundSummary) -
                     children.push(
                         text(SharedString::from(meta_line))
                             .text_size(px(10.5))
-                            .font_family(move || mono_family())
+                            .font_family(mono_family)
                             .truncate()
                             .text_color(move || theme().muted_foreground)
                             .into_element(),
@@ -283,7 +281,7 @@ pub fn quic_outbound_stats_tooltip(store: AppStore, outbound: OutboundSummary) -
                                     .child(
                                         text(SharedString::from(timing_parts.join(" · ")))
                                             .text_size(px(10.5))
-                                            .font_family(move || mono_family())
+                                            .font_family(mono_family)
                                             .tabular_nums()
                                             .text_color(move || theme().muted_foreground),
                                     ),
@@ -396,22 +394,19 @@ fn quic_dir_row(
                 .child(
                     text(SharedString::from(summary))
                         .text_size(px(11.0))
-                        .font_family(move || mono_family())
+                        .font_family(mono_family)
                         .tabular_nums()
                         .text_color(move || theme().popover_foreground),
                 ),
         )
         .child(
-            view()
-                .flex_row()
-                .justify_end()
-                .child(
-                    text(SharedString::from(pkts))
-                        .text_size(px(10.0))
-                        .font_family(move || mono_family())
-                        .tabular_nums()
-                        .text_color(move || theme().muted_foreground),
-                ),
+            view().flex_row().justify_end().child(
+                text(SharedString::from(pkts))
+                    .text_size(px(10.0))
+                    .font_family(mono_family)
+                    .tabular_nums()
+                    .text_color(move || theme().muted_foreground),
+            ),
         )
 }
 
@@ -432,7 +427,7 @@ fn tooltip_kv_row(label: &'static str, value: String) -> View {
                 .flex_1()
                 .text_right()
                 .text_size(px(10.5))
-                .font_family(move || mono_family())
+                .font_family(mono_family)
                 .tabular_nums()
                 .truncate()
                 .text_color(move || theme().popover_foreground),
@@ -459,10 +454,7 @@ pub fn section_heading_icon(
                 .items_center()
                 .gap(px(6.0))
                 .when_some(icon_markup, |v, svg_str| {
-                    v.child(
-                        icons::icon(svg_str, 13.0)
-                            .text_color(move || theme().muted_foreground),
-                    )
+                    v.child(icons::icon(svg_str, 13.0).text_color(move || theme().muted_foreground))
                 })
                 .child(
                     text(title)
@@ -532,13 +524,15 @@ pub fn icon_btn(
                 BtnVariant::Destructive => token_color("danger").opacity(0.26),
             })
         })
-        .on_press(move || on_click())
-        .child(icons::icon(icon_markup, icon_sz).text_color(move || match variant {
-            BtnVariant::Primary => theme().primary_foreground,
-            BtnVariant::Secondary => theme().secondary_foreground,
-            BtnVariant::Outline | BtnVariant::Ghost => theme().foreground,
-            BtnVariant::Destructive => token_color("danger"),
-        }))
+        .on_press(on_click)
+        .child(
+            icons::icon(icon_markup, icon_sz).text_color(move || match variant {
+                BtnVariant::Primary => theme().primary_foreground,
+                BtnVariant::Secondary => theme().secondary_foreground,
+                BtnVariant::Outline | BtnVariant::Ghost => theme().foreground,
+                BtnVariant::Destructive => token_color("danger"),
+            }),
+        )
 }
 
 /// App-owned styled button built on `nsh_base::button()`.
@@ -592,16 +586,18 @@ pub fn action_btn(
                 BtnVariant::Destructive => token_color("danger").opacity(0.26),
             })
         })
-        .on_press(move || on_click())
+        .on_press(on_click)
         .when_some(icon_markup, |b, svg_str| {
-            b.child(icons::icon(svg_str, if compact { 13.0 } else { 14.0 }).text_color(
-                move || match variant {
-                    BtnVariant::Primary => theme().primary_foreground,
-                    BtnVariant::Secondary => theme().secondary_foreground,
-                    BtnVariant::Outline | BtnVariant::Ghost => theme().foreground,
-                    BtnVariant::Destructive => token_color("danger"),
-                },
-            ))
+            b.child(
+                icons::icon(svg_str, if compact { 13.0 } else { 14.0 }).text_color(move || {
+                    match variant {
+                        BtnVariant::Primary => theme().primary_foreground,
+                        BtnVariant::Secondary => theme().secondary_foreground,
+                        BtnVariant::Outline | BtnVariant::Ghost => theme().foreground,
+                        BtnVariant::Destructive => token_color("danger"),
+                    }
+                }),
+            )
         })
         .child(
             text(label)
@@ -733,7 +729,7 @@ pub fn styled_input(
         .on_change(move |txt: &str| value_sig.set(txt.to_owned()));
 
     if monospace {
-        field = field.font_family(move || mono_family());
+        field = field.font_family(mono_family);
     }
     field
 }

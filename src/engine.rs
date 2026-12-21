@@ -37,8 +37,7 @@ pub fn init_tracing_log_layer() {
     TRACING_INIT.get_or_init(|| {
         let _ = tracing_subscriber::registry()
             .with(
-                shadowquic::api::logs::LogLayer
-                    .with_filter(shadowquic::api::logs::trace_filter()),
+                shadowquic::api::logs::LogLayer.with_filter(shadowquic::api::logs::trace_filter()),
             )
             .try_init();
     });

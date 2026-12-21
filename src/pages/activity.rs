@@ -120,7 +120,7 @@ pub fn activity_page() -> impl IntoElement {
                                                 }
                                             })
                                             .text_size(px(11.5))
-                                            .font_family(move || mono_family())
+                                            .font_family(mono_family)
                                             .text_color(move || theme().muted_foreground),
                                         ),
                                 ),
@@ -314,13 +314,14 @@ pub fn activity_page() -> impl IntoElement {
                                 .child(legend_dot("Up", "upload"))
                                 .child(
                                     text(move || {
-                                        let peak = store.history.get().iter().fold(0.0_f64, |m, s| {
-                                            m.max(s.download_bps).max(s.upload_bps)
-                                        });
+                                        let peak =
+                                            store.history.get().iter().fold(0.0_f64, |m, s| {
+                                                m.max(s.download_bps).max(s.upload_bps)
+                                            });
                                         SharedString::from(format!("↑ {}", format_rate(peak)))
                                     })
                                     .text_size(px(11.0))
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .tabular_nums()
                                     .text_color(move || theme().muted_foreground),
                                 ),
@@ -408,7 +409,10 @@ pub fn activity_page() -> impl IntoElement {
                                                             )
                                                         };
                                                         (
-                                                            Some(("AUTO-ROUTE", BadgeTone::Neutral)),
+                                                            Some((
+                                                                "AUTO-ROUTE",
+                                                                BadgeTone::Neutral,
+                                                            )),
                                                             preview,
                                                         )
                                                     } else {
@@ -473,7 +477,7 @@ pub fn activity_page() -> impl IntoElement {
                                                         .child(
                                                             text(SharedString::from(detail_line))
                                                                 .text_size(px(11.5))
-                                                                .font_family(move || mono_family())
+                                                                .font_family(mono_family)
                                                                 .text_color(move || {
                                                                     theme().muted_foreground
                                                                 }),
@@ -491,11 +495,9 @@ pub fn activity_page() -> impl IntoElement {
                                                                 format_bytes(up)
                                                             )))
                                                             .text_size(px(11.5))
-                                                            .font_family(move || mono_family())
+                                                            .font_family(mono_family)
                                                             .tabular_nums()
-                                                            .text_color(move || {
-                                                                theme().foreground
-                                                            }),
+                                                            .text_color(move || theme().foreground),
                                                         )
                                                         .child(
                                                             text(SharedString::from(format!(
@@ -614,12 +616,10 @@ pub fn activity_page() -> impl IntoElement {
                                                                     );
                                                                 }
                                                                 let snap = store.snapshot.get();
-                                                                let rt = snap
-                                                                    .outbounds
-                                                                    .iter()
-                                                                    .find(|r| {
-                                                                        r.tag == tag_for_detail
-                                                                    });
+                                                                let rt =
+                                                                    snap.outbounds.iter().find(
+                                                                        |r| r.tag == tag_for_detail,
+                                                                    );
                                                                 if let Some(quic) = rt
                                                                     .and_then(|r| {
                                                                         r.quality.as_ref()
@@ -652,7 +652,7 @@ pub fn activity_page() -> impl IntoElement {
                                                             })
                                                             .text_size(px(11.5))
                                                             .truncate()
-                                                            .font_family(move || mono_family())
+                                                            .font_family(mono_family)
                                                             .text_color(move || {
                                                                 theme().muted_foreground
                                                             }),
@@ -671,16 +671,14 @@ pub fn activity_page() -> impl IntoElement {
                                                             rt.and_then(|r| r.quality.as_ref())
                                                                 .and_then(|q| q.probe.as_ref())
                                                         });
-                                                    let is_probing = probing
-                                                        .iter()
-                                                        .any(|t| t == &tag_for_probe);
+                                                    let is_probing =
+                                                        probing.iter().any(|t| t == &tag_for_probe);
                                                     latency_pill(probe, is_probing)
                                                 }));
 
                                             if is_quic {
                                                 row.tooltip(quic_outbound_stats_tooltip(
-                                                    store,
-                                                    ob_for_tip,
+                                                    store, ob_for_tip,
                                                 ))
                                                 .into_element()
                                             } else {
@@ -723,7 +721,7 @@ fn metric_card(
             text(value_fn)
                 .text_size(px(21.0))
                 .font_weight(FontWeight::BOLD)
-                .font_family(move || mono_family())
+                .font_family(mono_family)
                 .tabular_nums()
                 .text_color(accent_fn),
         )

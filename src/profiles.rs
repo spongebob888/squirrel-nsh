@@ -568,14 +568,14 @@ pub fn summarize_yaml(text: &str, private_root: &Path) -> ParsedProfileSummary {
     }
 
     // Inbounds (plural or legacy singular)
-    let inbound_items: Vec<&Value> = if let Some(arr) = doc.get("inbounds").and_then(Value::as_array)
-    {
-        arr.iter().collect()
-    } else if let Some(single) = doc.get("inbound") {
-        vec![single]
-    } else {
-        Vec::new()
-    };
+    let inbound_items: Vec<&Value> =
+        if let Some(arr) = doc.get("inbounds").and_then(Value::as_array) {
+            arr.iter().collect()
+        } else if let Some(single) = doc.get("inbound") {
+            vec![single]
+        } else {
+            Vec::new()
+        };
 
     for item in inbound_items {
         let kind = item

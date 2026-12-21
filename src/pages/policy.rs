@@ -30,16 +30,14 @@ pub fn policy_page() -> impl IntoElement {
                 .items_center()
                 .justify_between()
                 .gap(px(12.0))
-                .child(
-                    view().w(px(170.0)).child(segmented_pills(
-                        vec![
-                            (OutboundMode::Direct, "Direct"),
-                            (OutboundMode::Proxy, "Proxy"),
-                        ],
-                        move || store.outbound_mode.get(),
-                        move |m| store.set_outbound_mode(m),
-                    )),
-                )
+                .child(view().w(px(170.0)).child(segmented_pills(
+                    vec![
+                        (OutboundMode::Direct, "Direct"),
+                        (OutboundMode::Proxy, "Proxy"),
+                    ],
+                    move || store.outbound_mode.get(),
+                    move |m| store.set_outbound_mode(m),
+                )))
                 .child(
                     view()
                         .flex_1()
@@ -159,192 +157,176 @@ pub fn policy_page() -> impl IntoElement {
                                 )),
                         )
                         // Surge Policy Card Grid
-                        .child(
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .gap(px(10.0))
-                                .children(group.members.into_iter().map(|member_tag| {
-                                    let meta = all_outbounds
-                                        .iter()
-                                        .find(|o| o.tag == member_tag)
-                                        .cloned();
-                                    let kind_label = meta
-                                        .as_ref()
-                                        .map(|m| m.kind.to_uppercase())
-                                        .unwrap_or_else(|| "NODE".to_owned());
-                                    let subtitle = meta
-                                        .as_ref()
-                                        .map(|m| {
-                                            if let Some(sni) = &m.sni {
-                                                format!("{} · {}", m.endpoint, sni)
-                                            } else {
-                                                m.endpoint.clone()
-                                            }
-                                        })
-                                        .unwrap_or_else(|| "Member route".to_owned());
+                        .child(view().flex_row().flex_wrap().gap(px(10.0)).children(
+                            group.members.into_iter().map(|member_tag| {
+                                let meta =
+                                    all_outbounds.iter().find(|o| o.tag == member_tag).cloned();
+                                let kind_label = meta
+                                    .as_ref()
+                                    .map(|m| m.kind.to_uppercase())
+                                    .unwrap_or_else(|| "NODE".to_owned());
+                                let subtitle = meta
+                                    .as_ref()
+                                    .map(|m| {
+                                        if let Some(sni) = &m.sni {
+                                            format!("{} · {}", m.endpoint, sni)
+                                        } else {
+                                            m.endpoint.clone()
+                                        }
+                                    })
+                                    .unwrap_or_else(|| "Member route".to_owned());
 
-                                    let g_tag = group_tag.clone();
-                                    let m_tag = member_tag.clone();
-                                    let g_tag_sel = group_tag.clone();
-                                    let m_tag_sel = member_tag.clone();
-                                    let fallback_sel = group.selected.clone();
-                                    let g_tag_bg = g_tag_sel.clone();
-                                    let m_tag_bg = m_tag_sel.clone();
-                                    let fb_bg = fallback_sel.clone();
-                                    let g_tag_bd = g_tag_sel.clone();
-                                    let m_tag_bd = m_tag_sel.clone();
-                                    let fb_bd = fallback_sel.clone();
-                                    let g_tag_hv = g_tag_sel.clone();
-                                    let m_tag_hv = m_tag_sel.clone();
-                                    let fb_hv = fallback_sel.clone();
-                                    let g_tag_dot = g_tag_sel.clone();
-                                    let m_tag_dot = m_tag_sel.clone();
-                                    let fb_dot = fallback_sel.clone();
-                                    let probe_tag = member_tag.clone();
+                                let g_tag = group_tag.clone();
+                                let m_tag = member_tag.clone();
+                                let g_tag_sel = group_tag.clone();
+                                let m_tag_sel = member_tag.clone();
+                                let fallback_sel = group.selected.clone();
+                                let g_tag_bg = g_tag_sel.clone();
+                                let m_tag_bg = m_tag_sel.clone();
+                                let fb_bg = fallback_sel.clone();
+                                let g_tag_bd = g_tag_sel.clone();
+                                let m_tag_bd = m_tag_sel.clone();
+                                let fb_bd = fallback_sel.clone();
+                                let g_tag_hv = g_tag_sel.clone();
+                                let m_tag_hv = m_tag_sel.clone();
+                                let fb_hv = fallback_sel.clone();
+                                let g_tag_dot = g_tag_sel.clone();
+                                let m_tag_dot = m_tag_sel.clone();
+                                let fb_dot = fallback_sel.clone();
+                                let probe_tag = member_tag.clone();
 
-                                    fn is_member_selected(
-                                        store: crate::store::AppStore,
-                                        g: &str,
-                                        m: &str,
-                                        fb: &Option<String>,
-                                    ) -> bool {
-                                        store
-                                            .local_selector_cache
-                                            .get()
-                                            .get(g)
-                                            .cloned()
-                                            .or_else(|| fb.clone())
-                                            .as_deref()
-                                            == Some(m)
-                                    }
+                                fn is_member_selected(
+                                    store: crate::store::AppStore,
+                                    g: &str,
+                                    m: &str,
+                                    fb: &Option<String>,
+                                ) -> bool {
+                                    store
+                                        .local_selector_cache
+                                        .get()
+                                        .get(g)
+                                        .cloned()
+                                        .or_else(|| fb.clone())
+                                        .as_deref()
+                                        == Some(m)
+                                }
 
-                                    let card = button()
-                                        .w(px(252.0))
-                                        .flex_col()
-                                        .p(px(12.0))
-                                        .gap(px(8.0))
-                                        .rounded_xl()
-                                        .cursor_pointer()
-                                        .bg(move || {
-                                            if is_member_selected(store, &g_tag_bg, &m_tag_bg, &fb_bg) {
-                                                token_color("info-soft")
-                                            } else {
-                                                token_color("surface-subtle")
-                                            }
-                                        })
-                                        .border_2()
-                                        .border_color(move || {
-                                            if is_member_selected(store, &g_tag_bd, &m_tag_bd, &fb_bd) {
+                                let card = button()
+                                    .w(px(252.0))
+                                    .flex_col()
+                                    .p(px(12.0))
+                                    .gap(px(8.0))
+                                    .rounded_xl()
+                                    .cursor_pointer()
+                                    .bg(move || {
+                                        if is_member_selected(store, &g_tag_bg, &m_tag_bg, &fb_bg) {
+                                            token_color("info-soft")
+                                        } else {
+                                            token_color("surface-subtle")
+                                        }
+                                    })
+                                    .border_2()
+                                    .border_color(move || {
+                                        if is_member_selected(store, &g_tag_bd, &m_tag_bd, &fb_bd) {
+                                            theme().primary
+                                        } else {
+                                            theme().border
+                                        }
+                                    })
+                                    .hover(move |s| {
+                                        s.border_color(move || {
+                                            if is_member_selected(
+                                                store, &g_tag_hv, &m_tag_hv, &fb_hv,
+                                            ) {
                                                 theme().primary
                                             } else {
-                                                theme().border
+                                                theme().ring.opacity(0.55)
                                             }
                                         })
-                                        .hover(move |s| {
-                                            s.border_color(move || {
-                                                if is_member_selected(store, &g_tag_hv, &m_tag_hv, &fb_hv) {
-                                                    theme().primary
-                                                } else {
-                                                    theme().ring.opacity(0.55)
-                                                }
-                                            })
-                                        })
-                                        .on_press(move || {
-                                            store.select_policy_member(
-                                                g_tag.clone(),
-                                                m_tag.clone(),
-                                            );
-                                        })
-                                        .child(
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .justify_between()
-                                                .child(
-                                                    view()
-                                                        .flex_row()
-                                                        .items_center()
-                                                        .gap(px(7.0))
-                                                        .child(
-                                                            view()
-                                                                .size(px(8.0))
-                                                                .rounded_full()
-                                                                .bg(move || {
-                                                                    if is_member_selected(
-                                                                        store,
-                                                                        &g_tag_dot,
-                                                                        &m_tag_dot,
-                                                                        &fb_dot,
-                                                                    ) {
-                                                                        theme().primary
-                                                                    } else {
-                                                                        theme()
-                                                                            .muted_foreground
-                                                                            .opacity(0.4)
-                                                                    }
-                                                                }),
-                                                        )
-                                                        .child(
-                                                            text(SharedString::from(
-                                                                member_tag.clone(),
-                                                            ))
-                                                            .text_size(px(13.5))
-                                                            .font_weight(FontWeight::BOLD)
-                                                            .text_color(move || theme().foreground),
-                                                        ),
-                                                )
-                                                .child(dynamic(move || {
-                                                    let probes = store.local_probe_cache.get();
-                                                    let probing = store.probing_tags.get();
-                                                    let snap = store.snapshot.get();
-                                                    let rt = snap
-                                                        .outbounds
-                                                        .iter()
-                                                        .find(|r| r.tag == probe_tag);
-                                                    let probe =
-                                                        probes.get(&probe_tag).or_else(|| {
-                                                            rt.and_then(|r| r.quality.as_ref())
-                                                                .and_then(|q| q.probe.as_ref())
-                                                        });
-                                                    let is_probing = probing
-                                                        .iter()
-                                                        .any(|t| t == &probe_tag);
-                                                    latency_pill(probe, is_probing)
-                                                })),
-                                        )
-                                        .child(
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .justify_between()
-                                                .gap(px(6.0))
-                                                .child(
-                                                    text(SharedString::from(subtitle))
-                                                        .flex_1()
-                                                        .text_size(px(11.0))
-                                                        .truncate()
-                                                        .font_family(move || mono_family())
-                                                        .text_color(move || {
-                                                            theme().muted_foreground
-                                                        }),
-                                                )
-                                                .child(pill_badge(
-                                                    SharedString::from(kind_label),
-                                                    BadgeTone::Neutral,
-                                                )),
-                                        );
+                                    })
+                                    .on_press(move || {
+                                        store.select_policy_member(g_tag.clone(), m_tag.clone());
+                                    })
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .child(
+                                                view()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap(px(7.0))
+                                                    .child(view().size(px(8.0)).rounded_full().bg(
+                                                        move || {
+                                                            if is_member_selected(
+                                                                store, &g_tag_dot, &m_tag_dot,
+                                                                &fb_dot,
+                                                            ) {
+                                                                theme().primary
+                                                            } else {
+                                                                theme()
+                                                                    .muted_foreground
+                                                                    .opacity(0.4)
+                                                            }
+                                                        },
+                                                    ))
+                                                    .child(
+                                                        text(SharedString::from(
+                                                            member_tag.clone(),
+                                                        ))
+                                                        .text_size(px(13.5))
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .text_color(move || theme().foreground),
+                                                    ),
+                                            )
+                                            .child(dynamic(move || {
+                                                let probes = store.local_probe_cache.get();
+                                                let probing = store.probing_tags.get();
+                                                let snap = store.snapshot.get();
+                                                let rt = snap
+                                                    .outbounds
+                                                    .iter()
+                                                    .find(|r| r.tag == probe_tag);
+                                                let probe = probes.get(&probe_tag).or_else(|| {
+                                                    rt.and_then(|r| r.quality.as_ref())
+                                                        .and_then(|q| q.probe.as_ref())
+                                                });
+                                                let is_probing =
+                                                    probing.iter().any(|t| t == &probe_tag);
+                                                latency_pill(probe, is_probing)
+                                            })),
+                                    )
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap(px(6.0))
+                                            .child(
+                                                text(SharedString::from(subtitle))
+                                                    .flex_1()
+                                                    .text_size(px(11.0))
+                                                    .truncate()
+                                                    .font_family(mono_family)
+                                                    .text_color(move || theme().muted_foreground),
+                                            )
+                                            .child(pill_badge(
+                                                SharedString::from(kind_label),
+                                                BadgeTone::Neutral,
+                                            )),
+                                    );
 
-                                    if let Some(ob_meta) =
-                                        meta.filter(|m| is_quic_outbound_kind(&m.kind))
-                                    {
-                                        card.tooltip(quic_outbound_stats_tooltip(store, ob_meta))
-                                            .into_element()
-                                    } else {
-                                        card.into_element()
-                                    }
-                                })),
-                        )
+                                if let Some(ob_meta) =
+                                    meta.filter(|m| is_quic_outbound_kind(&m.kind))
+                                {
+                                    card.tooltip(quic_outbound_stats_tooltip(store, ob_meta))
+                                        .into_element()
+                                } else {
+                                    card.into_element()
+                                }
+                            }),
+                        ))
                         .into_element()
                 })
                 .collect::<Vec<_>>()
@@ -434,14 +416,12 @@ pub fn policy_page() -> impl IntoElement {
                                                 .outbounds
                                                 .iter()
                                                 .find(|r| r.tag == probe_pill_tag);
-                                            let probe =
-                                                probes.get(&probe_pill_tag).or_else(|| {
-                                                    rt.and_then(|r| r.quality.as_ref())
-                                                        .and_then(|q| q.probe.as_ref())
-                                                });
-                                            let is_probing = probing
-                                                .iter()
-                                                .any(|t| t == &probe_pill_tag);
+                                            let probe = probes.get(&probe_pill_tag).or_else(|| {
+                                                rt.and_then(|r| r.quality.as_ref())
+                                                    .and_then(|q| q.probe.as_ref())
+                                            });
+                                            let is_probing =
+                                                probing.iter().any(|t| t == &probe_pill_tag);
                                             latency_pill(probe, is_probing)
                                         }))
                                         .child(icon_btn(
@@ -459,17 +439,14 @@ pub fn policy_page() -> impl IntoElement {
                                 None => ob.endpoint.clone(),
                             }))
                             .text_size(px(11.5))
-                            .font_family(move || mono_family())
+                            .font_family(mono_family)
                             .truncate()
                             .text_color(move || theme().muted_foreground),
                         )
                         .child(dynamic(move || {
                             let snap = store.snapshot.get();
                             let probes = store.local_probe_cache.get();
-                            let rt = snap
-                                .outbounds
-                                .iter()
-                                .find(|r| r.tag == telemetry_tag);
+                            let rt = snap.outbounds.iter().find(|r| r.tag == telemetry_tag);
                             let probe = probes.get(&telemetry_tag).or_else(|| {
                                 rt.and_then(|r| r.quality.as_ref())
                                     .and_then(|q| q.probe.as_ref())
@@ -488,15 +465,13 @@ pub fn policy_page() -> impl IntoElement {
                                     up.loss_percent()
                                 ))
                             } else {
-                                probe
-                                    .and_then(|p| p.error.as_deref())
-                                    .map(str::to_owned)
+                                probe.and_then(|p| p.error.as_deref()).map(str::to_owned)
                             };
 
                             line.map(|l| {
                                 text(SharedString::from(l))
                                     .text_size(px(11.0))
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .truncate()
                                     .text_color(move || theme().muted_foreground)
                             })

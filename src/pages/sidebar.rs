@@ -68,19 +68,16 @@ pub fn surge_sidebar() -> impl IntoElement {
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(move || theme().sidebar_foreground),
                                 )
-                                .child(
-                                    view()
-                                        .size(px(7.0))
-                                        .rounded_full()
-                                        .bg(move || match store.phase.get() {
-                                            EnginePhase::Running => token_color("success"),
-                                            EnginePhase::Starting | EnginePhase::Stopping => {
-                                                token_color("warning")
-                                            }
-                                            EnginePhase::Error(_) => token_color("danger"),
-                                            EnginePhase::Stopped => theme().muted_foreground,
-                                        }),
-                                ),
+                                .child(view().size(px(7.0)).rounded_full().bg(move || {
+                                    match store.phase.get() {
+                                        EnginePhase::Running => token_color("success"),
+                                        EnginePhase::Starting | EnginePhase::Stopping => {
+                                            token_color("warning")
+                                        }
+                                        EnginePhase::Error(_) => token_color("danger"),
+                                        EnginePhase::Stopped => theme().muted_foreground,
+                                    }
+                                })),
                         )
                         .child(
                             text(move || {
@@ -129,7 +126,7 @@ pub fn surge_sidebar() -> impl IntoElement {
                                     })
                                     .text_size(px(11.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .tabular_nums()
                                     .text_color(move || theme().foreground),
                                 ),
@@ -151,7 +148,7 @@ pub fn surge_sidebar() -> impl IntoElement {
                                     })
                                     .text_size(px(11.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .font_family(move || mono_family())
+                                    .font_family(mono_family)
                                     .tabular_nums()
                                     .text_color(move || token_color("download")),
                                 ),
@@ -212,12 +209,7 @@ pub fn surge_sidebar() -> impl IntoElement {
                             move || store.toggle_engine(),
                         )),
                 )
-                .child(
-                    view()
-                        .h(px(1.0))
-                        .w_full()
-                        .bg(move || theme().border),
-                )
+                .child(view().h(px(1.0)).w_full().bg(move || theme().border))
                 .child(
                     view()
                         .flex_row()
@@ -237,7 +229,7 @@ pub fn surge_sidebar() -> impl IntoElement {
                                 }
                             })
                             .text_size(px(10.5))
-                            .font_family(move || mono_family())
+                            .font_family(mono_family)
                             .truncate()
                             .text_color(move || theme().muted_foreground),
                         )
@@ -245,10 +237,7 @@ pub fn surge_sidebar() -> impl IntoElement {
                             if !store.parsed_summary.get().has_tun {
                                 return None;
                             }
-                            let routed = store
-                                .active_tun_routing
-                                .get()
-                                .is_some_and(|t| t.active);
+                            let routed = store.active_tun_routing.get().is_some_and(|t| t.active);
                             Some(pill_badge(
                                 SharedString::from("TUN"),
                                 if routed {
@@ -262,44 +251,42 @@ pub fn surge_sidebar() -> impl IntoElement {
         )
         // 5. Scrollable Categorized Navigation
         .child(
-            scroll()
-                .flex_1()
-                .child(
-                    view()
-                        .flex_col()
-                        .gap(px(2.5))
-                        .child(nav_row_plain(NavTab::Activity, icons::ICON_ACTIVITY))
-                        .child(nav_row(
-                            NavTab::Connections,
-                            icons::ICON_CONNECTIONS,
-                            Some(move || {
-                                let n = store.snapshot.get().connections.len();
-                                if n > 0 {
-                                    Some(SharedString::from(n.to_string()))
-                                } else {
-                                    None
-                                }
-                            }),
-                        ))
-                        .child(nav_row(
-                            NavTab::Requests,
-                            icons::ICON_REQUESTS,
-                            Some(move || {
-                                let n = store.logs.get().len();
-                                if n > 0 {
-                                    Some(SharedString::from(n.to_string()))
-                                } else {
-                                    None
-                                }
-                            }),
-                        ))
-                        .child(nav_divider())
-                        .child(nav_row_plain(NavTab::Policy, icons::ICON_POLICY))
-                        .child(nav_row_plain(NavTab::Rules, icons::ICON_RULES))
-                        .child(nav_row_plain(NavTab::Profiles, icons::ICON_PROFILES))
-                        .child(nav_divider())
-                        .child(nav_row_plain(NavTab::Tools, icons::ICON_TOOLS)),
-                ),
+            scroll().flex_1().child(
+                view()
+                    .flex_col()
+                    .gap(px(2.5))
+                    .child(nav_row_plain(NavTab::Activity, icons::ICON_ACTIVITY))
+                    .child(nav_row(
+                        NavTab::Connections,
+                        icons::ICON_CONNECTIONS,
+                        Some(move || {
+                            let n = store.snapshot.get().connections.len();
+                            if n > 0 {
+                                Some(SharedString::from(n.to_string()))
+                            } else {
+                                None
+                            }
+                        }),
+                    ))
+                    .child(nav_row(
+                        NavTab::Requests,
+                        icons::ICON_REQUESTS,
+                        Some(move || {
+                            let n = store.logs.get().len();
+                            if n > 0 {
+                                Some(SharedString::from(n.to_string()))
+                            } else {
+                                None
+                            }
+                        }),
+                    ))
+                    .child(nav_divider())
+                    .child(nav_row_plain(NavTab::Policy, icons::ICON_POLICY))
+                    .child(nav_row_plain(NavTab::Rules, icons::ICON_RULES))
+                    .child(nav_row_plain(NavTab::Profiles, icons::ICON_PROFILES))
+                    .child(nav_divider())
+                    .child(nav_row_plain(NavTab::Tools, icons::ICON_TOOLS)),
+            ),
         )
         // 6. Footer Bar: Appearance Cycle + Core Version
         .child(
@@ -313,7 +300,7 @@ pub fn surge_sidebar() -> impl IntoElement {
                 .child(
                     text("v0.4.16")
                         .text_size(px(11.0))
-                        .font_family(move || mono_family())
+                        .font_family(mono_family)
                         .text_color(move || theme().muted_foreground),
                 )
                 .child(

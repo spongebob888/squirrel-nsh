@@ -832,11 +832,7 @@ impl TunRouteHandle {
 
     /// Idempotently removes all installed routes, policy rules, and sysctl overrides.
     pub fn teardown(&self) {
-        let guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take();
+        let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner()).take();
         if let Some(mut g) = guard {
             g.cleanup();
         }
@@ -845,13 +841,7 @@ impl TunRouteHandle {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use std::{
-        ffi::CString,
-        fs, io,
-        os::fd::AsRawFd,
-        thread,
-        time::Duration,
-    };
+    use std::{ffi::CString, fs, io, os::fd::AsRawFd, thread, time::Duration};
 
     use netlink_packet_core::{
         NLM_F_ACK, NLM_F_CREATE, NLM_F_DUMP, NLM_F_EXCL, NLM_F_REPLACE, NLM_F_REQUEST,
@@ -865,9 +855,8 @@ mod platform {
     use netlink_sys::{Socket, SocketAddr, protocols::NETLINK_ROUTE};
 
     use super::{
-        AddrFamily, PRIO_DNS_INTERCEPT, PRIO_EXCLUDE_CIDR, PRIO_FWMARK_BYPASS,
-        PRIO_SUPPRESS_MAIN, PolicyRuleSpec, RT_TABLE_MAIN, RouteSpec, RuleProto, TunRoutingPlan,
-        TunRoutingStatus,
+        AddrFamily, PRIO_DNS_INTERCEPT, PRIO_EXCLUDE_CIDR, PRIO_FWMARK_BYPASS, PRIO_SUPPRESS_MAIN,
+        PolicyRuleSpec, RT_TABLE_MAIN, RouteSpec, RuleProto, TunRoutingPlan, TunRoutingStatus,
     };
 
     const ALL_RP_FILTER_PATH: &str = "/proc/sys/net/ipv4/conf/all/rp_filter";
@@ -920,7 +909,9 @@ mod platform {
                             AddrFamily::V6 => ipv6_active = true,
                         }
                     }
-                    Err(err) if route_spec.family == AddrFamily::V6 && is_ipv6_unavailable(&err) => {
+                    Err(err)
+                        if route_spec.family == AddrFamily::V6 && is_ipv6_unavailable(&err) =>
+                    {
                         warnings.push(format!(
                             "IPv6 TUN route skipped (IPv6 unavailable on host: {err})"
                         ));
@@ -1348,10 +1339,9 @@ mod platform {
                     if msg_len == 0 {
                         return Err(io::Error::other("Zero-length netlink reply"));
                     }
-                    let reply = NetlinkMessage::<RouteNetlinkMessage>::deserialize(
-                        &remaining[..msg_len],
-                    )
-                    .map_err(|e| io::Error::other(format!("Netlink decode error: {e}")))?;
+                    let reply =
+                        NetlinkMessage::<RouteNetlinkMessage>::deserialize(&remaining[..msg_len])
+                            .map_err(|e| io::Error::other(format!("Netlink decode error: {e}")))?;
 
                     if reply.header.sequence_number == seq {
                         match reply.payload {
@@ -1381,8 +1371,10 @@ mod platform {
             header.sequence_number = seq;
             header.flags = NLM_F_REQUEST | NLM_F_DUMP;
 
-            let mut packet =
-                NetlinkMessage::new(header, NetlinkPayload::InnerMessage(RouteNetlinkMessage::GetRule(req)));
+            let mut packet = NetlinkMessage::new(
+                header,
+                NetlinkPayload::InnerMessage(RouteNetlinkMessage::GetRule(req)),
+            );
             packet.finalize();
 
             let mut tx = vec![0u8; packet.header.length as usize];
@@ -1397,8 +1389,9 @@ mod platform {
                 let mut offset = 0usize;
                 while offset < n {
                     let remaining = &rx[offset..n];
-                    let nl_buf = NetlinkBuffer::new_checked(remaining)
-                        .map_err(|e| io::Error::other(format!("Invalid netlink dump reply: {e}")))?;
+                    let nl_buf = NetlinkBuffer::new_checked(remaining).map_err(|e| {
+                        io::Error::other(format!("Invalid netlink dump reply: {e}"))
+                    })?;
                     let msg_len = nl_buf.length() as usize;
                     if msg_len == 0 {
                         return Err(io::Error::other("Zero-length netlink dump reply"));
@@ -1415,7 +1408,7 @@ mod platform {
                             }
                             NetlinkPayload::Done(_) => return Ok(rules),
                             NetlinkPayload::Error(err) => {
-                                if let Some(_) = err.code {
+                                if err.code.is_some() {
                                     return Err(err.to_io());
                                 }
                                 return Ok(rules);
@@ -1454,10 +1447,7 @@ mod platform {
 
         /// Adds a policy rule, returning `Ok(true)` if newly added or `Ok(false)` if already present.
         fn add_rule(&mut self, msg: RuleMessage) -> io::Result<bool> {
-            match self.send_and_ack(
-                RouteNetlinkMessage::NewRule(msg),
-                NLM_F_CREATE | NLM_F_EXCL,
-            ) {
+            match self.send_and_ack(RouteNetlinkMessage::NewRule(msg), NLM_F_CREATE | NLM_F_EXCL) {
                 Ok(()) => Ok(true),
                 Err(e) if e.raw_os_error() == Some(libc::EEXIST) => Ok(false),
                 Err(e) => Err(e),
@@ -1516,9 +1506,7 @@ mod platform {
         core::{GUID, PCSTR, PCWSTR, PWSTR},
     };
 
-    use super::{
-        AddrFamily, TunRoutingPlan, TunRoutingStatus, tun_dns_peer_v4, tun_dns_peer_v6,
-    };
+    use super::{AddrFamily, TunRoutingPlan, TunRoutingStatus, tun_dns_peer_v4, tun_dns_peer_v6};
 
     const IF_TYPE_SOFTWARE_LOOPBACK: u16 = 24;
     const TUN_INTERFACE_METRIC: u32 = 1;
@@ -1670,9 +1658,8 @@ mod platform {
                             match add_forward_entry(&row) {
                                 Ok(true) => guard.installed_routes.push(row),
                                 Ok(false) => {}
-                                Err(err) => warnings.push(format!(
-                                    "Skipped IPv4 exclude route {net}: {err}"
-                                )),
+                                Err(err) => warnings
+                                    .push(format!("Skipped IPv4 exclude route {net}: {err}")),
                             }
                         }
                     } else if !plan.user_exclude_v4.is_empty() {
@@ -1742,9 +1729,8 @@ mod platform {
                                 match add_forward_entry(&row) {
                                     Ok(true) => guard.installed_routes.push(row),
                                     Ok(false) => {}
-                                    Err(err) => warnings.push(format!(
-                                        "Skipped IPv6 exclude route {net}: {err}"
-                                    )),
+                                    Err(err) => warnings
+                                        .push(format!("Skipped IPv6 exclude route {net}: {err}")),
                                 }
                             }
                         }
@@ -1784,20 +1770,18 @@ mod platform {
                         let peer_v4 = tun_dns_peer_v4(plan.tun_ipv4);
                         match set_interface_dns(guid, false, &peer_v4.to_string()) {
                             Ok(()) => guard.dns_v4_set = true,
-                            Err(err) => warnings.push(format!(
-                                "Skipped Wintun IPv4 DNS assignment ({err})"
-                            )),
+                            Err(err) => {
+                                warnings.push(format!("Skipped Wintun IPv4 DNS assignment ({err})"))
+                            }
                         }
                     }
-                    if ipv6_active
-                        && let Some(v6_net) = plan.tun_ipv6
-                    {
+                    if ipv6_active && let Some(v6_net) = plan.tun_ipv6 {
                         let peer_v6 = tun_dns_peer_v6(v6_net);
                         match set_interface_dns(guid, true, &peer_v6.to_string()) {
                             Ok(()) => guard.dns_v6_set = true,
-                            Err(err) => warnings.push(format!(
-                                "Skipped Wintun IPv6 DNS assignment ({err})"
-                            )),
+                            Err(err) => {
+                                warnings.push(format!("Skipped Wintun IPv6 DNS assignment ({err})"))
+                            }
                         }
                     }
                 } else {
@@ -2119,10 +2103,7 @@ mod platform {
 
     fn delete_forward_entry(row: &MIB_IPFORWARD_ROW2) -> Result<(), String> {
         let err = unsafe { DeleteIpForwardEntry2(row) };
-        if err == ERROR_SUCCESS
-            || err == ERROR_NOT_FOUND
-            || err == ERROR_INVALID_PARAMETER
-        {
+        if err == ERROR_SUCCESS || err == ERROR_NOT_FOUND || err == ERROR_INVALID_PARAMETER {
             Ok(())
         } else {
             Err(format_win32_error("DeleteIpForwardEntry2", err))
@@ -2179,7 +2160,10 @@ mod platform {
 
     impl PlatformRouteGuard {
         pub fn install(_plan: &TunRoutingPlan) -> Result<(Self, TunRoutingStatus), String> {
-            Err("Automatic OS TUN routing is currently implemented on Linux and Windows.".to_owned())
+            Err(
+                "Automatic OS TUN routing is currently implemented on Linux and Windows."
+                    .to_owned(),
+            )
         }
 
         pub fn cleanup(&mut self) {}
@@ -2236,8 +2220,14 @@ mod tests {
 
         // Verify rule ordering & contents.
         let rules = plan.build_rule_specs();
-        let v4_rules: Vec<_> = rules.iter().filter(|r| r.family == AddrFamily::V4).collect();
-        let v6_rules: Vec<_> = rules.iter().filter(|r| r.family == AddrFamily::V6).collect();
+        let v4_rules: Vec<_> = rules
+            .iter()
+            .filter(|r| r.family == AddrFamily::V4)
+            .collect();
+        let v6_rules: Vec<_> = rules
+            .iter()
+            .filter(|r| r.family == AddrFamily::V6)
+            .collect();
         assert!(!v4_rules.is_empty());
         assert!(!v6_rules.is_empty());
 
@@ -2247,11 +2237,29 @@ mod tests {
         assert_eq!(v4_rules[0].table, RT_TABLE_MAIN);
 
         // Must include DNS port-53 intercept, fake-IP, multicast bypass, suppress_prefixlength 0, and default TUN rule.
-        assert!(v4_rules.iter().any(|r| r.priority == PRIO_DNS_INTERCEPT && r.dport == Some(53)));
-        assert!(v4_rules.iter().any(|r| r.priority == PRIO_FAKEIP_TUN && r.table == plan.table));
-        assert!(v4_rules.iter().any(|r| r.priority == PRIO_EXCLUDE_CIDR && r.table == RT_TABLE_MAIN));
-        assert!(v4_rules.iter().any(|r| r.priority == PRIO_SUPPRESS_MAIN && r.suppress_prefixlen == Some(0)));
-        assert!(v4_rules.iter().any(|r| r.priority == PRIO_TUN_DEFAULT && r.destination.is_none() && r.table == plan.table));
+        assert!(
+            v4_rules
+                .iter()
+                .any(|r| r.priority == PRIO_DNS_INTERCEPT && r.dport == Some(53))
+        );
+        assert!(
+            v4_rules
+                .iter()
+                .any(|r| r.priority == PRIO_FAKEIP_TUN && r.table == plan.table)
+        );
+        assert!(
+            v4_rules
+                .iter()
+                .any(|r| r.priority == PRIO_EXCLUDE_CIDR && r.table == RT_TABLE_MAIN)
+        );
+        assert!(
+            v4_rules
+                .iter()
+                .any(|r| r.priority == PRIO_SUPPRESS_MAIN && r.suppress_prefixlen == Some(0))
+        );
+        assert!(v4_rules.iter().any(|r| r.priority == PRIO_TUN_DEFAULT
+            && r.destination.is_none()
+            && r.table == plan.table));
     }
 
     #[test]
@@ -2370,12 +2378,9 @@ tun-routing:
     #[test]
     fn prepared_tun_profile_deserializes_and_validates_shadowquic_config() {
         let dir = tempfile::tempdir().unwrap();
-        let prepared = crate::profiles::prepare_runtime_config_with_tun(
-            TEMPLATE_TUN_CN,
-            dir.path(),
-            true,
-        )
-        .expect("prepare tun template");
+        let prepared =
+            crate::profiles::prepare_runtime_config_with_tun(TEMPLATE_TUN_CN, dir.path(), true)
+                .expect("prepare tun template");
 
         let plan = prepared.tun_plan.expect("tun routing plan");
         assert_eq!(plan.device, "sq-tun0");
@@ -2466,11 +2471,17 @@ tun-routing:
             plan.tun_ipv6,
             Some("fdfe:dcba:9876::1/126".parse::<Ipv6Net>().unwrap())
         );
-        assert_eq!(plan.user_exclude_v4, vec!["10.99.0.0/16".parse::<Ipv4Net>().unwrap()]);
+        assert_eq!(
+            plan.user_exclude_v4,
+            vec!["10.99.0.0/16".parse::<Ipv4Net>().unwrap()]
+        );
         assert_eq!(
             plan.user_exclude_v6,
             vec!["fd00:1234::/32".parse::<Ipv6Net>().unwrap()]
         );
-        assert_eq!(root["outbounds"][0]["bind-interface"].as_str(), Some("Ethernet"));
+        assert_eq!(
+            root["outbounds"][0]["bind-interface"].as_str(),
+            Some("Ethernet")
+        );
     }
 }

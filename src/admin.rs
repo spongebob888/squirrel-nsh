@@ -88,49 +88,50 @@ async fn execute_remote(
     }
 
     let mut dns_tasks = JoinSet::new();
-    let resolver: Option<Arc<dyn DnsService>> =
-        if let Some(rtag) = resolver_tag.filter(|t| *t != "default-system") {
-            let mut dns = cfg
-                .dns
-                .drain(..)
-                .find(|c| c.tag() == rtag)
-                .ok_or_else(|| format!("Configured address resolver '{rtag}' not found"))?;
-            let ephemeral = "127.0.0.1:0".parse().unwrap();
-            match &mut dns {
-                DnsCfg::Udp(c) => c.bind_addr = ephemeral,
-                DnsCfg::Tcp(c) => c.bind_addr = ephemeral,
-                DnsCfg::Tls(c) => c.bind_addr = ephemeral,
-                DnsCfg::Quic(c) => c.bind_addr = ephemeral,
-                DnsCfg::System(c) => c.bind_addr = ephemeral,
-                DnsCfg::FakeIp(_) => {
-                    return Err("Fake-IP DNS cannot resolve remote admin server addresses".to_owned());
+    let resolver: Option<Arc<dyn DnsService>> = if let Some(rtag) =
+        resolver_tag.filter(|t| *t != "default-system")
+    {
+        let mut dns = cfg
+            .dns
+            .drain(..)
+            .find(|c| c.tag() == rtag)
+            .ok_or_else(|| format!("Configured address resolver '{rtag}' not found"))?;
+        let ephemeral = "127.0.0.1:0".parse().unwrap();
+        match &mut dns {
+            DnsCfg::Udp(c) => c.bind_addr = ephemeral,
+            DnsCfg::Tcp(c) => c.bind_addr = ephemeral,
+            DnsCfg::Tls(c) => c.bind_addr = ephemeral,
+            DnsCfg::Quic(c) => c.bind_addr = ephemeral,
+            DnsCfg::System(c) => c.bind_addr = ephemeral,
+            DnsCfg::FakeIp(_) => {
+                return Err("Fake-IP DNS cannot resolve remote admin server addresses".to_owned());
+            }
+        }
+        let mut server = dns
+            .build()
+            .await
+            .map_err(|_| "Failed to start address resolver".to_owned())?;
+        let resolver_handle = server.resolver.clone();
+        dns_tasks.spawn(async move {
+            let direct = shadowquic::direct::outbound::DirectOut::default();
+            let mut reqs = JoinSet::new();
+            loop {
+                tokio::select! {
+                    req = server.accept() => match req {
+                        Ok(r) => {
+                            let d = direct.clone();
+                            reqs.spawn(async move { let _ = d.handle(r).await; });
+                        }
+                        Err(_) => break,
+                    },
+                    _ = reqs.join_next(), if !reqs.is_empty() => {}
                 }
             }
-            let mut server = dns
-                .build()
-                .await
-                .map_err(|_| "Failed to start address resolver".to_owned())?;
-            let resolver_handle = server.resolver.clone();
-            dns_tasks.spawn(async move {
-                let direct = shadowquic::direct::outbound::DirectOut::default();
-                let mut reqs = JoinSet::new();
-                loop {
-                    tokio::select! {
-                        req = server.accept() => match req {
-                            Ok(r) => {
-                                let d = direct.clone();
-                                reqs.spawn(async move { let _ = d.handle(r).await; });
-                            }
-                            Err(_) => break,
-                        },
-                        _ = reqs.join_next(), if !reqs.is_empty() => {}
-                    }
-                }
-            });
-            Some(resolver_handle)
-        } else {
-            None
-        };
+        });
+        Some(resolver_handle)
+    } else {
+        None
+    };
 
     macro_rules! run_client {
         ($kind:ty, $config:expr, $dual_stack:literal $(, $idx:literal)?) => {{
@@ -188,7 +189,12 @@ async fn dispatch(
             let mut stats = if username.is_empty() {
                 client.get_all_stats().await.map_err(format_sq_err)?
             } else {
-                vec![client.get_user_stats(username).await.map_err(format_sq_err)?]
+                vec![
+                    client
+                        .get_user_stats(username)
+                        .await
+                        .map_err(format_sq_err)?,
+                ]
             };
             stats.sort_by(|a, b| a.username.cmp(&b.username));
             let rows = stats
@@ -200,8 +206,8 @@ async fn dispatch(
                         s.username
                     },
                     conn_num: s.conn_num as u64,
-                    tcp_conns: s.tcp_conns as u64,
-                    udp_conns: s.udp_conns as u64,
+                    tcp_conns: s.tcp_conns,
+                    udp_conns: s.udp_conns,
                     tcp_sent: s.tcp_sent,
                     tcp_recv: s.tcp_recv,
                     udp_sent: s.udp_sent,
@@ -223,10 +229,7 @@ async fn dispatch(
             )))
         }
         "remove-user" => {
-            client
-                .remove_user(username)
-                .await
-                .map_err(format_sq_err)?;
+            client.remove_user(username).await.map_err(format_sq_err)?;
             Ok(AdminResponse::Mutated(format!("Removed user '{username}'")))
         }
         "kill-conn" => {

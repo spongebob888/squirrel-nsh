@@ -430,10 +430,7 @@ impl ConnectionItem {
     }
 
     pub fn display_destination(&self) -> String {
-        let port = self
-            .dst_port
-            .map(|p| format!(":{p}"))
-            .unwrap_or_default();
+        let port = self.dst_port.map(|p| format!(":{p}")).unwrap_or_default();
         if let Some(domain) = self.dst_domain.as_deref().filter(|d| !d.is_empty()) {
             if let Some(ip) = self.dst_ip.as_deref().filter(|i| !i.is_empty()) {
                 format!("{domain} ({ip}){port}")
