@@ -99,7 +99,6 @@ jobs:
 
       - name: Collect binary
         shell: bash
-        working-directory: squirrel-nsh
         env:
           ARTIFACT: ${{ matrix.artifact }}
         run: |
