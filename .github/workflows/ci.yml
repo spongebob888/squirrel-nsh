@@ -122,6 +122,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # gh release create --generate-notes shells out to git, so the job needs
+      # a checkout with full history to diff the previous release against.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
