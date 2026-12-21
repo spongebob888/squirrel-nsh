@@ -249,7 +249,9 @@ log-level: "info"
 #[test]
 fn external_router_script_path_can_be_edited_saved_and_reloaded() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let script_path = dir.path().join("scripts/route.lua");
+    // Component-wise join so `display()` matches the app's `resolve_app_path`
+    // normalization on Windows (backslash separators).
+    let script_path = dir.path().join("scripts").join("route.lua");
     std::fs::create_dir_all(script_path.parent().unwrap()).unwrap();
     std::fs::write(
         &script_path,
@@ -363,8 +365,12 @@ fn tun_profile_displays_routing_summary_and_settings_toggle() {
     app.press("Activity").unwrap();
     app.wait_for("tun-in").unwrap();
     app.wait_for("AUTO-ROUTE").unwrap();
-    app.wait_for("sq-tun0 · 172.19.0.1/30 · table 5351 · mark 0x5351")
-        .unwrap();
+    let routing_summary = if cfg!(target_os = "windows") {
+        "sq-tun0 · 172.19.0.1/30 · Wintun auto-route"
+    } else {
+        "sq-tun0 · 172.19.0.1/30 · table 5351 · mark 0x5351"
+    };
+    app.wait_for(routing_summary).unwrap();
 
     // Tools page exposes the TUN Route toggle (`Auto` / `Off`)
     app.press("Tools").unwrap();
