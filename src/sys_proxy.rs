@@ -1050,8 +1050,10 @@ mod platform {
             return None;
         }
         let words: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
             .collect();
         let nul = words.iter().position(|&w| w == 0).unwrap_or(words.len());
         Some(String::from_utf16_lossy(&words[..nul]))
