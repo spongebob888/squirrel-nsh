@@ -2037,22 +2037,24 @@ mod platform {
     }
 
     fn sockaddr_v4(addr: Ipv4Addr) -> SOCKADDR_INET {
-        let mut sin = SOCKADDR_IN::default();
-        sin.sin_family = AF_INET;
-        sin.sin_addr = IN_ADDR {
-            S_un: windows::Win32::Networking::WinSock::IN_ADDR_0 {
-                S_addr: u32::from_ne_bytes(addr.octets()),
+        let sin = SOCKADDR_IN {
+            sin_family: AF_INET,
+            sin_addr: IN_ADDR {
+                S_un: windows::Win32::Networking::WinSock::IN_ADDR_0 {
+                    S_addr: u32::from_ne_bytes(addr.octets()),
+                },
             },
         };
         SOCKADDR_INET { Ipv4: sin }
     }
 
     fn sockaddr_v6(addr: Ipv6Addr) -> SOCKADDR_INET {
-        let mut sin6 = SOCKADDR_IN6::default();
-        sin6.sin6_family = AF_INET6;
-        sin6.sin6_addr = IN6_ADDR {
-            u: windows::Win32::Networking::WinSock::IN6_ADDR_0 {
-                Byte: addr.octets(),
+        let sin6 = SOCKADDR_IN6 {
+            sin6_family: AF_INET6,
+            sin6_addr: IN6_ADDR {
+                u: windows::Win32::Networking::WinSock::IN6_ADDR_0 {
+                    Byte: addr.octets(),
+                },
             },
         };
         SOCKADDR_INET { Ipv6: sin6 }
