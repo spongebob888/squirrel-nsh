@@ -3929,9 +3929,9 @@ dependencies = [
 
 [[package]]
 name = "quinn-jls"
-version = "0.4.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a65162de32887d0e7152cb17aaba5caec84f3fd48a9575a84ffdaed122e6790"
+checksum = "52aa3a3c812b34c76a192fdb4cb53cfefadb10cbf3b38cbed22e98387bbeecfe"
 dependencies = [
  "bytes",
  "cfg_aliases",
@@ -3949,9 +3949,9 @@ dependencies = [
 
 [[package]]
 name = "quinn-proto-jls"
-version = "0.4.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17f7de872e60b6f7f9a2805d7ee93792dfa70e76de95257e2200a0f6ebb0858c"
+checksum = "2802e4886c9ea45db576a9085d37739a1c567012c31ca1656b83b846c58878e3"
 dependencies = [
  "bytes",
  "getrandom 0.4.4",
@@ -3971,15 +3971,15 @@ dependencies = [
 
 [[package]]
 name = "quinn-udp-jls"
-version = "0.4.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e16fe61f0ba7bcaf91f51b15f6321fb02be463fa98558622af9264c7a30d4ee8"
+checksum = "a71b748492219c2ae8f226a8aa7575e873d322477092b39823d36041e7a7ce78"
 dependencies = [
  "cfg_aliases",
  "libc",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4625,9 +4625,9 @@ dependencies = [
 
 [[package]]
 name = "shadowquic"
-version = "0.4.16"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cf6bc47d12d5efa9e11b21561f75ab4cea573dbdedd051591dad2c25671dbed"
+checksum = "980d71a9ad32c0fef7b77cbcadcbddc406ef7bc7a34d89c40bf21c358689f278"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -4656,6 +4656,7 @@ dependencies = [
  "quinn-jls",
  "quinn-proto-jls",
  "rand 0.10.5",
+ "rand_pcg",
  "rcgen",
  "redb",
  "regex",
