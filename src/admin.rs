@@ -146,8 +146,6 @@ async fn execute_remote(
                     protect_path: client.config.protect_path.clone(),
                     try_dual_stack: $dual_stack,
                     resolver: res.clone(),
-                    // The app supplies its own ResolverManager; None keeps its address order.
-                    addr_dns_strategy: None,
                 });
                 client.addr_resolver = res;
             }
