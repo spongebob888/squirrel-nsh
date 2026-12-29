@@ -16,6 +16,10 @@ pub const ICON_TOOLS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox=
 
 pub const ICON_SHIELD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>"#;
 
+/// The Squirrel app mark — same artwork as the Android app's `ic_squirrel`
+/// vector (fixed fills, so it ignores `currentColor`).
+pub const ICON_SQUIRREL: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><path fill="#B7E88C" d="M25,40C12,40 5,33 5,23C5,13 12,7 19,10C26,13 23,23 17,23C11,23 12,29 20,29L20,19L25,10L29,17C36,16 41,21 41,27L36,30L36,37L40,40L25,40Z"/><path fill="#101610" d="M32,23a2,2 0,1 0,4 0a2,2 0,1 0,-4 0"/></svg>"##;
+
 pub const ICON_REFRESH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>"#;
 
 pub const ICON_BOLT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>"#;

@@ -46,10 +46,7 @@ pub fn surge_sidebar() -> impl IntoElement {
                         .items_center()
                         .justify_center()
                         .bg(move || theme().primary)
-                        .child(
-                            icons::icon(icons::ICON_SHIELD, 17.0)
-                                .text_color(move || theme().primary_foreground),
-                        ),
+                        .child(icons::icon(icons::ICON_SQUIRREL, 20.0)),
                 )
                 .child(
                     view()
