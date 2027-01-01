@@ -13,8 +13,8 @@ use squirrel_nsh::{
     app_root, app_shell_with_init,
     engine::{start_embedded_core, stop_embedded_core},
     models::{
-        ConnectionItem, EnginePhase, OutboundQuality, OutboundRuntime, ProbeResult, ProfileIndex,
-        ProfileMeta, QuicConnStats, QuicDirectionStats, RuntimeSnapshot,
+        ConnectionItem, EnginePhase, FecStats, OutboundQuality, OutboundRuntime, ProbeResult,
+        ProfileIndex, ProfileMeta, QuicConnStats, QuicDirectionStats, RuntimeSnapshot,
     },
     profiles::ProfileStorage,
 };
@@ -415,6 +415,20 @@ fn HoverStatsTestApp() -> impl IntoElement {
                                         rtt: 26.2,
                                         current_mtu: 1360,
                                     }),
+                                    fec_local: Some(FecStats {
+                                        rx_source_symbols: 1980,
+                                        rx_recovered_symbols: 17,
+                                        rx_repair_symbols: 395,
+                                        tx_source_symbols: 1000,
+                                        tx_repair_symbols: 200,
+                                    }),
+                                    fec_remote: Some(FecStats {
+                                        rx_source_symbols: 985,
+                                        rx_recovered_symbols: 12,
+                                        rx_repair_symbols: 196,
+                                        tx_source_symbols: 2000,
+                                        tx_repair_symbols: 400,
+                                    }),
                                     sample_age_ms: Some(150),
                                     duration_ms: Some(90_000),
                                 }),
@@ -444,6 +458,8 @@ fn HoverStatsTestApp() -> impl IntoElement {
                                         rtt: 152.0,
                                         current_mtu: 1280,
                                     }),
+                                    fec_local: None,
+                                    fec_remote: None,
                                     sample_age_ms: Some(420),
                                     duration_ms: Some(300_000),
                                 }),
@@ -561,6 +577,11 @@ log-level: "info"
     app.wait_for("Downlink").unwrap();
     app.wait_for("24.5 ms · 0.20% · MTU 1360").unwrap();
     app.wait_for("26.2 ms · 0.05% · MTU 1360").unwrap();
+    app.wait_for("FEC").unwrap();
+    app.wait_for("1.20% rec · 16.7% red").unwrap();
+    app.wait_for("12 rec · 200 rep / 1000 src").unwrap();
+    app.wait_for("0.85% rec · 16.7% red").unwrap();
+    app.wait_for("17 rec · 400 rep / 2000 src").unwrap();
     app.wait_for("Uptime 1m 30s · Sampled 150 ms ago").unwrap();
     app.wait_for("31 ms").unwrap();
 
@@ -603,4 +624,170 @@ fn system_proxy_toggle_updates_activity_badge_and_persists() {
     // Verify preference persisted to profiles.json
     let (reloaded, _) = ProfileStorage::new(dir.path().to_path_buf()).load_or_init();
     assert_eq!(reloaded.system_proxy_auto, Some(true));
+}
+
+#[test]
+fn policy_cards_hide_server_name_and_keep_test_buttons_inside_bounds() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let yaml = r#"inbounds:
+  - type: mixed
+    tag: mixed-in
+    bind-addr: "127.0.0.1:1089"
+
+outbounds:
+  - tag: select
+    type: selector
+    outbounds:
+      - tokyo-shadowquic-node-01
+      - us-sunnyquic-primary
+      - direct
+    selected: tokyo-shadowquic-node-01
+  - tag: tokyo-shadowquic-node-01
+    type: shadowquic
+    addr: "203.0.113.10:443"
+    username: "user"
+    password: "secret"
+    server-name: "cdn.shopify.com"
+    zero-rtt: true
+    congestion-control: bbr
+  - tag: us-sunnyquic-primary
+    type: sunnyquic
+    addr: "198.51.100.20:443"
+    username: "user"
+    password: "secret"
+    server-name: "edge.microsoft.com"
+    zero-rtt: true
+    congestion-control: cubic
+  - tag: direct
+    type: direct
+
+log-level: "info"
+"#;
+
+    let storage = ProfileStorage::new(dir.path().to_path_buf());
+    storage.write_yaml("p1", yaml).unwrap();
+    storage
+        .save_index(&ProfileIndex {
+            selected_id: "p1".to_owned(),
+            profiles: vec![ProfileMeta {
+                id: "p1".to_owned(),
+                name: "Policy Layout Test".to_owned(),
+                source_url: String::new(),
+            }],
+            next_id: 2,
+            probe_url: None,
+            backend_mode: None,
+            external_api_url: None,
+            appearance: None,
+            tun_auto_route: None,
+            system_proxy_auto: None,
+        })
+        .unwrap();
+
+    let mut cfg = EngineConfig::new(app_root());
+    cfg.viewport = size(px(1160.0), px(760.0));
+    cfg.data_dir = Some(dir.path().to_path_buf());
+
+    let mut app = Headless::start(cfg).expect("start headless NSH engine");
+    app.wait_for("Squirrel").unwrap();
+    app.press("id:nav-proxy").unwrap();
+    app.wait_for("OUTBOUNDS").unwrap();
+    app.wait_for("tokyo-shadowquic-node-01").unwrap();
+
+    let screen = app.screen();
+    let texts = screen.texts();
+    assert!(
+        !texts.iter().any(|t| t.contains("cdn.shopify.com")),
+        "Proxy cards should not display server-name (cdn.shopify.com), got: {texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|t| t.contains("edge.microsoft.com")),
+        "Proxy cards should not display server-name (edge.microsoft.com), got: {texts:?}"
+    );
+    assert!(
+        texts.contains(&"203.0.113.10:443"),
+        "Proxy cards should still display outbound endpoint, got: {texts:?}"
+    );
+    assert!(
+        texts.contains(&"198.51.100.20:443"),
+        "Proxy cards should still display outbound endpoint, got: {texts:?}"
+    );
+
+    let assert_contained = |container_id: &str, child_id: &str| {
+        let container = screen
+            .layout(container_id)
+            .unwrap()
+            .unwrap_or_else(|| panic!("missing container {container_id}"))
+            .bounds;
+        let child = screen
+            .layout(child_id)
+            .unwrap()
+            .unwrap_or_else(|| panic!("missing child {child_id}"))
+            .bounds;
+        let c_left = container.origin.x.0;
+        let c_right = c_left + container.size.width.0;
+        let c_top = container.origin.y.0;
+        let c_bottom = c_top + container.size.height.0;
+        let ch_left = child.origin.x.0;
+        let ch_right = ch_left + child.size.width.0;
+        let ch_top = child.origin.y.0;
+        let ch_bottom = ch_top + child.size.height.0;
+        assert!(
+            ch_left >= c_left - 0.5
+                && ch_right <= c_right + 0.5
+                && ch_top >= c_top - 0.5
+                && ch_bottom <= c_bottom + 0.5,
+            "{child_id} ({ch_left:.1}..{ch_right:.1}, {ch_top:.1}..{ch_bottom:.1}) popped out of {container_id} ({c_left:.1}..{c_right:.1}, {c_top:.1}..{c_bottom:.1})"
+        );
+    };
+
+    assert_contained("id:policy-toolbar", "id:policy-test-all");
+    assert_contained("id:policy-group-select", "id:policy-test-group-select");
+    assert_contained(
+        "id:policy-outbound-tokyo-shadowquic-node-01",
+        "id:policy-probe-tokyo-shadowquic-node-01",
+    );
+    assert_contained(
+        "id:policy-outbound-us-sunnyquic-primary",
+        "id:policy-probe-us-sunnyquic-primary",
+    );
+    assert_contained("id:policy-outbound-direct", "id:policy-probe-direct");
+
+    // Verify all descendants of the switch buttons and outbound cards stay within card x-bounds
+    let nodes = screen.layout_nodes();
+    for card_tid in [
+        "policy-switch-select-tokyo-shadowquic-node-01",
+        "policy-switch-select-us-sunnyquic-primary",
+        "policy-outbound-tokyo-shadowquic-node-01",
+        "policy-outbound-us-sunnyquic-primary",
+    ] {
+        let card = nodes
+            .iter()
+            .find(|n| n.test_id.as_deref() == Some(card_tid))
+            .unwrap_or_else(|| panic!("missing layout node {card_tid}"));
+        let c_left = card.bounds.origin.x.0;
+        let c_right = c_left + card.bounds.size.width.0;
+        let mut descendant_ids = std::collections::HashSet::from([card.id]);
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for n in &nodes {
+                if descendant_ids.contains(&n.parent) && descendant_ids.insert(n.id) {
+                    changed = true;
+                }
+            }
+        }
+        for n in nodes
+            .iter()
+            .filter(|n| descendant_ids.contains(&n.id) && n.id != card.id)
+        {
+            let n_left = n.bounds.origin.x.0;
+            let n_right = n_left + n.bounds.size.width.0;
+            assert!(
+                n_left >= c_left - 0.5 && n_right <= c_right + 0.5,
+                "descendant {:?} ({n_left:.1}..{n_right:.1}) popped out of {card_tid} ({c_left:.1}..{c_right:.1})",
+                n.text.as_ref().map(|t| t.text.text.as_str())
+            );
+        }
+    }
 }

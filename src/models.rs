@@ -201,6 +201,7 @@ pub struct OutboundSummary {
     pub sni: Option<String>,
     pub zero_rtt: Option<bool>,
     pub congestion: Option<String>,
+    pub fec_enabled: bool,
     pub members: Vec<String>,
     pub selected: Option<String>,
     pub username: Option<String>,
@@ -290,6 +291,30 @@ pub struct OutboundQuality {
     pub probe: Option<ProbeResult>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
+pub struct FecStats {
+    #[serde(default)]
+    pub rx_source_symbols: u64,
+    #[serde(default)]
+    pub rx_recovered_symbols: u64,
+    #[serde(default)]
+    pub rx_repair_symbols: u64,
+    #[serde(default)]
+    pub tx_source_symbols: u64,
+    #[serde(default)]
+    pub tx_repair_symbols: u64,
+}
+
+/// Directional FEC summary derived from local and remote `FECStats` counters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FecDirectionSummary {
+    pub recovered_symbols: Option<u64>,
+    pub source_symbols: u64,
+    pub repair_symbols: u64,
+    pub recovery_percent: Option<f64>,
+    pub redundancy_percent: Option<f64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Default)]
 pub struct QuicConnStats {
     #[serde(default)]
@@ -297,9 +322,67 @@ pub struct QuicConnStats {
     #[serde(default)]
     pub downlink: Option<QuicDirectionStats>,
     #[serde(default)]
+    pub fec_local: Option<FecStats>,
+    #[serde(default)]
+    pub fec_remote: Option<FecStats>,
+    #[serde(default)]
     pub sample_age_ms: Option<u64>,
     #[serde(default)]
     pub duration_ms: Option<u64>,
+}
+
+impl QuicConnStats {
+    /// Uplink FEC (client TX -> server RX): sender is `fec_local`, receiver is `fec_remote`.
+    pub fn uplink_fec(&self) -> Option<FecDirectionSummary> {
+        summarize_fec_direction(self.fec_local.as_ref(), self.fec_remote.as_ref())
+    }
+
+    /// Downlink FEC (server TX -> client RX): sender is `fec_remote`, receiver is `fec_local`.
+    pub fn downlink_fec(&self) -> Option<FecDirectionSummary> {
+        summarize_fec_direction(self.fec_remote.as_ref(), self.fec_local.as_ref())
+    }
+}
+
+fn summarize_fec_direction(
+    sender: Option<&FecStats>,
+    receiver: Option<&FecStats>,
+) -> Option<FecDirectionSummary> {
+    let tx_src = sender.map_or(0, |f| f.tx_source_symbols);
+    let tx_rep = sender.map_or(0, |f| f.tx_repair_symbols);
+    let rx_src = receiver.map_or(0, |f| f.rx_source_symbols);
+    let rx_rep = receiver.map_or(0, |f| f.rx_repair_symbols);
+    let rx_rec = receiver.map_or(0, |f| f.rx_recovered_symbols);
+    if tx_src == 0 && tx_rep == 0 && rx_src == 0 && rx_rep == 0 && rx_rec == 0 {
+        return None;
+    }
+
+    let source_symbols = if tx_src > 0 { tx_src } else { rx_src };
+    let repair_symbols = if tx_src.saturating_add(tx_rep) > 0 {
+        tx_rep
+    } else {
+        rx_rep
+    };
+    let total_sent = source_symbols.saturating_add(repair_symbols);
+    let redundancy_percent =
+        (total_sent > 0).then(|| (repair_symbols as f64 / total_sent as f64) * 100.0);
+
+    let recovered_symbols = receiver.map(|r| r.rx_recovered_symbols);
+    let rec_denom = if tx_src > 0 {
+        tx_src
+    } else {
+        rx_src.saturating_add(rx_rec)
+    };
+    let recovery_percent = recovered_symbols
+        .filter(|_| rec_denom > 0)
+        .map(|rec| (rec as f64 / rec_denom as f64) * 100.0);
+
+    Some(FecDirectionSummary {
+        recovered_symbols,
+        source_symbols,
+        repair_symbols,
+        recovery_percent,
+        redundancy_percent,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Default)]
@@ -605,6 +688,20 @@ mod tests {
                 "sq_conn_stats": {
                     "uplink": { "lost_packets": 3, "sent_packets": 1500, "rtt": 24.35, "current_mtu": 1360 },
                     "downlink": { "lost_packets": 1, "sent_packets": 2000, "rtt": 25.1, "current_mtu": 1360 },
+                    "fec_local": {
+                        "rx_source_symbols": 1980,
+                        "rx_recovered_symbols": 17,
+                        "rx_repair_symbols": 395,
+                        "tx_source_symbols": 1000,
+                        "tx_repair_symbols": 200
+                    },
+                    "fec_remote": {
+                        "rx_source_symbols": 985,
+                        "rx_recovered_symbols": 12,
+                        "rx_repair_symbols": 196,
+                        "tx_source_symbols": 2000,
+                        "tx_repair_symbols": 400
+                    },
                     "sample_age_ms": 180,
                     "duration_ms": 62000
                 },
@@ -621,11 +718,23 @@ mod tests {
         assert_eq!(rt.tag, "hk-sq");
         let q = rt.quality.expect("quality");
         let sq = q.sq_conn_stats.expect("sq_conn_stats");
-        let up = sq.uplink.expect("uplink");
+        let up = sq.uplink.as_ref().expect("uplink");
         assert!((up.rtt - 24.35).abs() < 1e-6);
         assert!((up.loss_percent() - 0.2).abs() < 1e-6);
         assert_eq!(format_rtt_ms(up.rtt), "24.4 ms");
         assert_eq!(format_rtt_ms(142.6), "143 ms");
+        let fec_up = sq.uplink_fec().expect("uplink fec");
+        assert_eq!(fec_up.recovered_symbols, Some(12));
+        assert_eq!(fec_up.source_symbols, 1000);
+        assert_eq!(fec_up.repair_symbols, 200);
+        assert!((fec_up.recovery_percent.unwrap() - 1.2).abs() < 1e-6);
+        assert!((fec_up.redundancy_percent.unwrap() - (200.0 / 1200.0 * 100.0)).abs() < 1e-6);
+        let fec_down = sq.downlink_fec().expect("downlink fec");
+        assert_eq!(fec_down.recovered_symbols, Some(17));
+        assert_eq!(fec_down.source_symbols, 2000);
+        assert_eq!(fec_down.repair_symbols, 400);
+        assert!((fec_down.recovery_percent.unwrap() - 0.85).abs() < 1e-6);
+        assert!((fec_down.redundancy_percent.unwrap() - (400.0 / 2400.0 * 100.0)).abs() < 1e-6);
         let probe = q.probe.expect("probe");
         assert_eq!(probe.status, "timeout");
         assert_eq!(probe.error.as_deref(), Some("outbound probe timed out"));

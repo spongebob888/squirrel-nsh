@@ -678,6 +678,12 @@ pub fn summarize_yaml(text: &str, private_root: &Path) -> ParsedProfileSummary {
             .get("congestion-control")
             .and_then(Value::as_str)
             .map(str::to_owned);
+        let fec_enabled = item
+            .get("fec")
+            .and_then(|v| serde_json::from_value::<shadowquic::config::FecCfg>(v.clone()).ok())
+            .is_some_and(|cfg| {
+                cfg.tx.is_some_and(|d| d.is_enabled()) || cfg.rx.is_some_and(|d| d.is_enabled())
+            });
         let members: Vec<String> = item
             .get("outbounds")
             .and_then(Value::as_array)
@@ -705,6 +711,7 @@ pub fn summarize_yaml(text: &str, private_root: &Path) -> ParsedProfileSummary {
             sni,
             zero_rtt,
             congestion,
+            fec_enabled,
             members,
             selected,
             username,

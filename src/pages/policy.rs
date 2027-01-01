@@ -25,12 +25,13 @@ pub fn policy_page() -> impl IntoElement {
         // 1. Top Outbound Mode + HTTP Probe Toolbar
         .child(
             surface_card()
+                .test_id("policy-toolbar")
                 .p(px(12.0))
                 .flex_row()
                 .items_center()
                 .justify_between()
                 .gap(px(12.0))
-                .child(view().w(px(170.0)).child(segmented_pills(
+                .child(view().w(px(170.0)).flex_shrink_0().child(segmented_pills(
                     vec![
                         (OutboundMode::Direct, "Direct"),
                         (OutboundMode::Proxy, "Proxy"),
@@ -41,12 +42,14 @@ pub fn policy_page() -> impl IntoElement {
                 .child(
                     view()
                         .flex_1()
+                        .min_w(px(0.0))
                         .flex_row()
                         .items_center()
                         .justify_end()
                         .gap(px(6.0))
                         .child(
                             icons::icon(icons::ICON_LINK, 14.0)
+                                .flex_shrink_0()
                                 .text_color(move || theme().muted_foreground),
                         )
                         .child(
@@ -56,18 +59,23 @@ pub fn policy_page() -> impl IntoElement {
                                 false,
                                 true,
                             )
-                            .w(px(280.0)),
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .max_w(px(280.0)),
                         )
-                        .child(icon_btn(
-                            icons::ICON_BOLT,
-                            "Test All",
-                            BtnVariant::Primary,
-                            false,
-                            move || {
-                                store.persist_preferences();
-                                store.probe_all_outbounds();
-                            },
-                        )),
+                        .child(
+                            icon_btn(
+                                icons::ICON_BOLT,
+                                "Test All",
+                                BtnVariant::Primary,
+                                false,
+                                move || {
+                                    store.persist_preferences();
+                                    store.probe_all_outbounds();
+                                },
+                            )
+                            .test_id("policy-test-all"),
+                        ),
                 ),
         )
         // 2. Policy Groups (`type: selector`)
@@ -102,8 +110,11 @@ pub fn policy_page() -> impl IntoElement {
                     let group_tag_for_badge = group.tag.clone();
                     let default_selected = group.selected.clone();
                     let members_for_probe = group.members.clone();
+                    let group_card_test_id = format!("policy-group-{}", group.tag);
+                    let test_group_test_id = format!("policy-test-group-{}", group.tag);
 
                     surface_card()
+                        .test_id(&group_card_test_id)
                         .p(px(14.0))
                         .gap(px(10.0))
                         .child(
@@ -111,19 +122,25 @@ pub fn policy_page() -> impl IntoElement {
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
+                                .gap(px(8.0))
                                 .child(
                                     view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .overflow_hidden()
                                         .flex_row()
                                         .items_center()
                                         .gap(px(8.0))
                                         .child(
                                             icons::icon(icons::ICON_POLICY, 14.0)
+                                                .flex_shrink_0()
                                                 .text_color(move || theme().primary),
                                         )
                                         .child(
                                             text(SharedString::from(group_tag.clone()))
                                                 .text_size(px(14.5))
                                                 .font_weight(FontWeight::BOLD)
+                                                .truncate()
                                                 .text_color(move || theme().foreground),
                                         )
                                         .child(pill_badge(
@@ -144,17 +161,20 @@ pub fn policy_page() -> impl IntoElement {
                                             BadgeTone::Neutral,
                                         )),
                                 )
-                                .child(icon_btn(
-                                    icons::ICON_BOLT,
-                                    "Test Group",
-                                    BtnVariant::Secondary,
-                                    true,
-                                    move || {
-                                        for m in &members_for_probe {
-                                            store.probe_single(m.clone());
-                                        }
-                                    },
-                                )),
+                                .child(
+                                    icon_btn(
+                                        icons::ICON_BOLT,
+                                        "Test Group",
+                                        BtnVariant::Secondary,
+                                        true,
+                                        move || {
+                                            for m in &members_for_probe {
+                                                store.probe_single(m.clone());
+                                            }
+                                        },
+                                    )
+                                    .test_id(&test_group_test_id),
+                                ),
                         )
                         // Surge Policy Card Grid
                         .child(view().flex_row().flex_wrap().gap(px(10.0)).children(
@@ -167,14 +187,10 @@ pub fn policy_page() -> impl IntoElement {
                                     .unwrap_or_else(|| "NODE".to_owned());
                                 let subtitle = meta
                                     .as_ref()
-                                    .map(|m| {
-                                        if let Some(sni) = &m.sni {
-                                            format!("{} · {}", m.endpoint, sni)
-                                        } else {
-                                            m.endpoint.clone()
-                                        }
-                                    })
+                                    .map(|m| m.endpoint.clone())
                                     .unwrap_or_else(|| "Member route".to_owned());
+                                let switch_test_id =
+                                    format!("policy-switch-{}-{}", group_tag, member_tag);
 
                                 let g_tag = group_tag.clone();
                                 let m_tag = member_tag.clone();
@@ -212,8 +228,10 @@ pub fn policy_page() -> impl IntoElement {
                                 }
 
                                 let card = button()
+                                    .test_id(&switch_test_id)
                                     .w(px(252.0))
                                     .flex_col()
+                                    .overflow_hidden()
                                     .p(px(12.0))
                                     .gap(px(8.0))
                                     .rounded_xl()
@@ -252,50 +270,64 @@ pub fn policy_page() -> impl IntoElement {
                                             .flex_row()
                                             .items_center()
                                             .justify_between()
+                                            .gap(px(8.0))
                                             .child(
                                                 view()
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .overflow_hidden()
                                                     .flex_row()
                                                     .items_center()
                                                     .gap(px(7.0))
-                                                    .child(view().size(px(8.0)).rounded_full().bg(
-                                                        move || {
-                                                            if is_member_selected(
-                                                                store, &g_tag_dot, &m_tag_dot,
-                                                                &fb_dot,
-                                                            ) {
-                                                                theme().primary
-                                                            } else {
-                                                                theme()
-                                                                    .muted_foreground
-                                                                    .opacity(0.4)
-                                                            }
-                                                        },
-                                                    ))
+                                                    .child(
+                                                        view()
+                                                            .size(px(8.0))
+                                                            .flex_shrink_0()
+                                                            .rounded_full()
+                                                            .bg(move || {
+                                                                if is_member_selected(
+                                                                    store, &g_tag_dot, &m_tag_dot,
+                                                                    &fb_dot,
+                                                                ) {
+                                                                    theme().primary
+                                                                } else {
+                                                                    theme()
+                                                                        .muted_foreground
+                                                                        .opacity(0.4)
+                                                                }
+                                                            }),
+                                                    )
                                                     .child(
                                                         text(SharedString::from(
                                                             member_tag.clone(),
                                                         ))
+                                                        .flex_1()
+                                                        .min_w(px(0.0))
+                                                        .truncate()
                                                         .text_size(px(13.5))
                                                         .font_weight(FontWeight::BOLD)
                                                         .text_color(move || theme().foreground),
                                                     ),
                                             )
-                                            .child(dynamic(move || {
-                                                let probes = store.local_probe_cache.get();
-                                                let probing = store.probing_tags.get();
-                                                let snap = store.snapshot.get();
-                                                let rt = snap
-                                                    .outbounds
-                                                    .iter()
-                                                    .find(|r| r.tag == probe_tag);
-                                                let probe = probes.get(&probe_tag).or_else(|| {
-                                                    rt.and_then(|r| r.quality.as_ref())
-                                                        .and_then(|q| q.probe.as_ref())
-                                                });
-                                                let is_probing =
-                                                    probing.iter().any(|t| t == &probe_tag);
-                                                latency_pill(probe, is_probing)
-                                            })),
+                                            .child(view().flex_shrink_0().child(dynamic(
+                                                move || {
+                                                    let probes = store.local_probe_cache.get();
+                                                    let probing = store.probing_tags.get();
+                                                    let snap = store.snapshot.get();
+                                                    let rt = snap
+                                                        .outbounds
+                                                        .iter()
+                                                        .find(|r| r.tag == probe_tag);
+                                                    let probe =
+                                                        probes.get(&probe_tag).or_else(|| {
+                                                            rt.and_then(|r| r.quality.as_ref())
+                                                                .and_then(|q| q.probe.as_ref())
+                                                        });
+                                                    let is_probing =
+                                                        probing.iter().any(|t| t == &probe_tag);
+                                                    latency_pill(probe, is_probing)
+                                                },
+                                            ))),
                                     )
                                     .child(
                                         view()
@@ -306,6 +338,7 @@ pub fn policy_page() -> impl IntoElement {
                                             .child(
                                                 text(SharedString::from(subtitle))
                                                     .flex_1()
+                                                    .min_w(px(0.0))
                                                     .text_size(px(11.0))
                                                     .truncate()
                                                     .font_family(mono_family)
@@ -364,18 +397,17 @@ pub fn policy_page() -> impl IntoElement {
                             _ => "CC",
                         });
                     }
-                    if ob.sni.is_some() {
-                        feature_tags.push("SNI");
-                    }
 
                     let probe_tag = ob.tag.clone();
                     let probe_pill_tag = ob.tag.clone();
                     let telemetry_tag = ob.tag.clone();
                     let card_test_id = format!("policy-outbound-{}", ob.tag);
+                    let probe_btn_test_id = format!("policy-probe-{}", ob.tag);
 
                     let card = surface_card()
                         .test_id(&card_test_id)
                         .w(px(390.0))
+                        .overflow_hidden()
                         .p(px(13.0))
                         .gap(px(6.0))
                         .hover(|s| s.border_color(move || theme().ring.opacity(0.55)))
@@ -384,29 +416,21 @@ pub fn policy_page() -> impl IntoElement {
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
+                                .gap(px(8.0))
                                 .child(
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap(px(7.0))
-                                        .child(
-                                            text(SharedString::from(ob.tag.clone()))
-                                                .text_size(px(13.5))
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(move || theme().foreground),
-                                        )
-                                        .child(pill_badge(
-                                            SharedString::from(ob.kind.to_uppercase()),
-                                            BadgeTone::Primary,
-                                        ))
-                                        .children(feature_tags.into_iter().map(|ft| {
-                                            pill_badge(SharedString::from(ft), BadgeTone::Neutral)
-                                        })),
+                                    text(SharedString::from(ob.tag.clone()))
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .truncate()
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(move || theme().foreground),
                                 )
                                 .child(
                                     view()
                                         .flex_row()
                                         .items_center()
+                                        .flex_shrink_0()
                                         .gap(px(6.0))
                                         .child(dynamic(move || {
                                             let probes = store.local_probe_cache.get();
@@ -424,24 +448,38 @@ pub fn policy_page() -> impl IntoElement {
                                                 probing.iter().any(|t| t == &probe_pill_tag);
                                             latency_pill(probe, is_probing)
                                         }))
-                                        .child(icon_btn(
-                                            icons::ICON_BOLT,
-                                            "Probe",
-                                            BtnVariant::Outline,
-                                            true,
-                                            move || store.probe_single(probe_tag.clone()),
-                                        )),
+                                        .child(
+                                            icon_btn(
+                                                icons::ICON_BOLT,
+                                                "Probe",
+                                                BtnVariant::Outline,
+                                                true,
+                                                move || store.probe_single(probe_tag.clone()),
+                                            )
+                                            .test_id(&probe_btn_test_id),
+                                        ),
                                 ),
                         )
                         .child(
-                            text(SharedString::from(match &ob.sni {
-                                Some(sni) => format!("{} · {}", ob.endpoint, sni),
-                                None => ob.endpoint.clone(),
-                            }))
-                            .text_size(px(11.5))
-                            .font_family(mono_family)
-                            .truncate()
-                            .text_color(move || theme().muted_foreground),
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(pill_badge(
+                                    SharedString::from(ob.kind.to_uppercase()),
+                                    BadgeTone::Primary,
+                                ))
+                                .children(feature_tags.into_iter().map(|ft| {
+                                    pill_badge(SharedString::from(ft), BadgeTone::Neutral)
+                                })),
+                        )
+                        .child(
+                            text(SharedString::from(ob.endpoint.clone()))
+                                .text_size(px(11.5))
+                                .font_family(mono_family)
+                                .truncate()
+                                .text_color(move || theme().muted_foreground),
                         )
                         .child(dynamic(move || {
                             let snap = store.snapshot.get();

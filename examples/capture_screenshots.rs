@@ -375,6 +375,7 @@ log-level: "info"
                             }),
                             sample_age_ms: Some(220),
                             duration_ms: Some(940_000),
+                            ..QuicConnStats::default()
                         }),
                         probe: Some(mk_probe(26)),
                     }),
@@ -393,6 +394,7 @@ log-level: "info"
                             downlink: None,
                             sample_age_ms: Some(310),
                             duration_ms: Some(610_000),
+                            ..QuicConnStats::default()
                         }),
                         probe: Some(mk_probe(44)),
                     }),
@@ -411,6 +413,7 @@ log-level: "info"
                             downlink: None,
                             sample_age_ms: Some(500),
                             duration_ms: Some(420_000),
+                            ..QuicConnStats::default()
                         }),
                         probe: Some(mk_probe(68)),
                     }),
@@ -429,6 +432,7 @@ log-level: "info"
                             downlink: None,
                             sample_age_ms: Some(640),
                             duration_ms: Some(310_000),
+                            ..QuicConnStats::default()
                         }),
                         probe: Some(mk_probe(174)),
                     }),

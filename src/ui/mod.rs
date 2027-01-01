@@ -6,8 +6,8 @@ use nsh_core::prelude::*;
 
 use crate::{
     models::{
-        OutboundSummary, ProbeResult, QuicDirectionStats, format_bytes, format_duration_ms,
-        format_rtt_ms,
+        FecDirectionSummary, OutboundSummary, ProbeResult, QuicDirectionStats, format_bytes,
+        format_duration_ms, format_rtt_ms,
     },
     store::AppStore,
 };
@@ -44,6 +44,7 @@ pub fn pill_badge(label: impl IntoReactive<SharedString>, tone: BadgeTone) -> Vi
     view()
         .flex_row()
         .items_center()
+        .flex_shrink_0()
         .px(px(7.0))
         .py(px(2.0))
         .rounded_full()
@@ -60,6 +61,7 @@ pub fn pill_badge(label: impl IntoReactive<SharedString>, tone: BadgeTone) -> Vi
             text(label)
                 .text_size(px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
+                .whitespace_nowrap()
                 .tabular_nums()
                 .text_color(move || match tone {
                     BadgeTone::Neutral => theme().muted_foreground,
@@ -137,12 +139,16 @@ pub fn quic_outbound_stats_tooltip(store: AppStore, outbound: OutboundSummary) -
         Some(sni) => format!("{} · {}", outbound.endpoint, sni),
         None => outbound.endpoint.clone(),
     };
+    let fec_enabled = outbound.fec_enabled;
     let mut transport_parts = Vec::new();
     if outbound.zero_rtt == Some(true) {
         transport_parts.push("0-RTT".to_owned());
     }
     if let Some(cc) = &outbound.congestion {
         transport_parts.push(cc.to_uppercase());
+    }
+    if fec_enabled {
+        transport_parts.push("FEC".to_owned());
     }
     let transport_line = transport_parts.join(" · ");
 
@@ -263,6 +269,39 @@ pub fn quic_outbound_stats_tooltip(store: AppStore, outbound: OutboundSummary) -
                         if let Some(down) = &sq.downlink {
                             stats_box =
                                 stats_box.child(quic_dir_row("Downlink", "↓", "download", down));
+                        }
+
+                        let fec_up = sq.uplink_fec();
+                        let fec_down = sq.downlink_fec();
+                        if fec_up.is_some() || fec_down.is_some() || fec_enabled {
+                            let mut fec_box = view()
+                                .flex_col()
+                                .gap(px(5.0))
+                                .pt(px(5.0))
+                                .border_t_1()
+                                .border_t_color(move || theme().border)
+                                .child(
+                                    text("FEC")
+                                        .text_size(px(10.0))
+                                        .font_weight(FontWeight::BOLD)
+                                        .letter_spacing(px(0.5))
+                                        .text_color(move || theme().muted_foreground),
+                                );
+                            if let Some(up) = &fec_up {
+                                fec_box = fec_box.child(fec_dir_row("Uplink", "↑", "upload", up));
+                            }
+                            if let Some(down) = &fec_down {
+                                fec_box =
+                                    fec_box.child(fec_dir_row("Downlink", "↓", "download", down));
+                            }
+                            if fec_up.is_none() && fec_down.is_none() {
+                                fec_box = fec_box.child(
+                                    text("No FEC symbols yet")
+                                        .text_size(px(10.5))
+                                        .text_color(move || theme().muted_foreground),
+                                );
+                            }
+                            stats_box = stats_box.child(fec_box);
                         }
 
                         let mut timing_parts = Vec::new();
@@ -410,6 +449,75 @@ fn quic_dir_row(
         )
 }
 
+fn fec_dir_row(
+    label: &'static str,
+    arrow: &'static str,
+    accent_token: &'static str,
+    stats: &FecDirectionSummary,
+) -> View {
+    let summary = match (stats.recovery_percent, stats.redundancy_percent) {
+        (Some(rec), Some(red)) => format!("{rec:.2}% rec · {red:.1}% red"),
+        (Some(rec), None) => format!("{rec:.2}% rec"),
+        (None, Some(red)) => format!("{red:.1}% red"),
+        (None, None) => "—".to_owned(),
+    };
+    let symbols = match stats.recovered_symbols {
+        Some(rec) => format!(
+            "{rec} rec · {} rep / {} src",
+            stats.repair_symbols, stats.source_symbols
+        ),
+        None => format!(
+            "{} rep / {} src tx",
+            stats.repair_symbols, stats.source_symbols
+        ),
+    };
+
+    view()
+        .flex_col()
+        .gap(px(1.5))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(6.0))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.0))
+                        .child(
+                            text(arrow)
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(move || token_color(accent_token)),
+                        )
+                        .child(
+                            text(label)
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().popover_foreground),
+                        ),
+                )
+                .child(
+                    text(SharedString::from(summary))
+                        .text_size(px(11.0))
+                        .font_family(mono_family)
+                        .tabular_nums()
+                        .text_color(move || theme().popover_foreground),
+                ),
+        )
+        .child(
+            view().flex_row().justify_end().child(
+                text(SharedString::from(symbols))
+                    .text_size(px(10.0))
+                    .font_family(mono_family)
+                    .tabular_nums()
+                    .text_color(move || theme().muted_foreground),
+            ),
+        )
+}
+
 fn tooltip_kv_row(label: &'static str, value: String) -> View {
     view()
         .flex_row()
@@ -491,6 +599,7 @@ pub fn icon_btn(
         .flex_row()
         .items_center()
         .justify_center()
+        .flex_shrink_0()
         .p(px(pad))
         .rounded_lg()
         .cursor_pointer()
